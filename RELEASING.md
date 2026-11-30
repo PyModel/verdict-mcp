@@ -5,7 +5,7 @@ Verdict-mcp publishes two packages from one workspace:
 | Package | Current version |
 | --- | --- |
 | `@pymodel/verdict-mcp-agent-tools` | 0.1.0 |
-| `@pymodel/verdict-mcp` | 0.15.0 |
+| `@pymodel/verdict-mcp` | 0.1.0 |
 
 The unscoped npm name `verdict-mcp` belongs to an unrelated project, so everything is
 published under the `@pymodel` scope.
@@ -22,18 +22,20 @@ from a maintainer.
 
 ## Versioning
 
-The packages version independently:
+The public server line starts at `0.1.0` and advances one minor version per release:
 
-- Breaking tool-surface changes to the server: major (or minor while `0.x`).
-- New tools or options: minor.
-- Fixes: patch.
-- `agent-tools` follows its own semver.
+```text
+0.1.0 → 0.2.0 → 0.3.0 → ...
+```
 
-The server depends on `@pymodel/verdict-mcp-agent-tools` with a caret range. Publish the
-transport library first when both change, so the server's dependency resolves.
+Tags use the same version (`v0.1.0`, `v0.2.0`, `v0.3.0`).
 
-Update both `packages/*/package.json` and the root `package-lock.json` (an `npm install`
-refreshes the lock), then update [CHANGELOG.md](CHANGELOG.md).
+The transport library keeps its own version. Publish it first when it changes, so the
+server's caret dependency resolves.
+
+Update `packages/verdict-mcp/package.json`, the root `package.json`, and the root
+`package-lock.json` (an `npm install` refreshes the lock), then update
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Preflight
 
@@ -71,10 +73,13 @@ npx -y @pymodel/verdict-mcp --version
 
 ## Tag and release
 
+Tag the commit that contains the version bump, after the publish succeeds:
+
 ```bash
-git tag -a v0.15.0 -m "v0.15.0"
-git push origin v0.15.0
-gh release create v0.15.0 --generate-notes --title "v0.15.0"
+VERSION=X.Y.Z
+git tag -s "v$VERSION" -m "v$VERSION"
+git push origin "v$VERSION"
+gh release create "v$VERSION" --generate-notes --title "v$VERSION"
 ```
 
 Use the server version for the repository tag. If only `agent-tools` changed, tag
@@ -90,6 +95,6 @@ Use the server version for the repository tag. If only `agent-tools` changed, ta
 
 npm does not allow republishing a version. If a release is broken:
 
-1. Deprecate it: `npm deprecate @pymodel/verdict-mcp@0.15.0 "Broken release; use 0.15.1"`.
-2. Publish a patch with the fix.
+1. Deprecate it: `npm deprecate @pymodel/verdict-mcp@X.Y.Z "Broken release; use the next release"`.
+2. Publish the next minor release with the fix.
 3. Do not delete the tag; add a corrected release note.

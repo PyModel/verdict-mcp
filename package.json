@@ -1,6 +1,6 @@
 {
   "name": "verdict-mcp-workspace",
-  "version": "0.15.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Local judgment tools for coding agents: the Verdict-mcp server and its transport library.",
   "license": "MIT",
