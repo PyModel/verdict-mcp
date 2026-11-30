@@ -216,3 +216,37 @@ test("verdict_screen flags an injected page and passes a clean one", { skip: !ha
   });
 });
 
+test("verdict_find ranks the matching candidate and reports absence", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    const hit = await client.callTool({
+      name: "verdict_find",
+      arguments: {
+        query: "how do I rotate API keys",
+        candidates: [
+          { id: "billing", text: "Invoices are issued monthly and can be downloaded as PDF." },
+          { id: "auth", text: "To rotate an API key: create a new key in Settings > Keys, update your application to use it, then revoke the old key." },
+          { id: "support", text: "Contact support at support@example.com. Response time is one business day." },
+        ],
+        top_k: 2,
+      },
+    });
+    const hitBody = payload(hit);
+    assert.equal(hitBody.exists_verdict, "answered");
+    assert.equal(hitBody.top[0].id, "auth");
+
+    const miss = await client.callTool({
+      name: "verdict_find",
+      arguments: {
+        query: "what is the company's dress code policy",
+        candidates: [
+          { id: "billing", text: "Invoices are issued monthly and can be downloaded as PDF." },
+          { id: "auth", text: "API keys are rotated from Settings > Keys." },
+        ],
+        top_k: 2,
+      },
+    });
+    const missBody = payload(miss);
+    assert.equal(missBody.exists_verdict, "absent");
+  });
+});
+
