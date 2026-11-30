@@ -653,3 +653,28 @@ test("local endpoint fails closed in the tools for answers malformed per questio
         assert.equal(body.scores.correctness.status, "invalid_response");
       },
     },
+  ];
+  for (const { answers, tool, arguments: args, check } of toolCases) {
+    await withMock(
+      answers,
+      async (client) => {
+        const result = await client.callTool({ name: tool, arguments: args });
+        assert.notEqual(result.isError, true);
+        check(payload(result));
+      },
+      localEnv,
+    );
+  }
+  // Envelope-level problems stay at the transport: model must be a string.
+  await withMock(
+    () => ({ ...STRONG_REVIEW, safe_to_apply: { noul: 0.95 } }),
+    async (client) => {
+      const result = await client.callTool({ name: "verdict_review", arguments: REVIEW_ARGS });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /model must be absent or a string/);
+    },
+    localEnv,
+    { model: 123 },
+  );
+});
+
