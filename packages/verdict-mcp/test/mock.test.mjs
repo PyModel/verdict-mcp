@@ -1661,3 +1661,38 @@ test("verdict_gate escalates on unknown claim confidence even at zero thresholds
   });
 });
 
+test("verdict_review escalates with invalid_response when safe_to_apply is malformed", async () => {
+  await withMock(() => ({ ...STRONG_REVIEW, safe_to_apply: { noul: "yes" } }), async (client) => {
+    const result = await client.callTool({ name: "verdict_review", arguments: REVIEW_ARGS });
+    const body = payload(result);
+    assert.equal(body.action, "escalate");
+    assert.equal(body.status, "invalid_response");
+    assert.equal(body.safe_to_apply, null);
+  });
+});
+
+test("verdict_review treats an out-of-range score as invalid_response", async () => {
+  await withMock(() => ({ ...STRONG_REVIEW, blast_radius: { score: 2.5, confidence: 0.9 }, safe_to_apply: { noul: 0.95 } }), async (client) => {
+    const result = await client.callTool({ name: "verdict_review", arguments: REVIEW_ARGS });
+    const body = payload(result);
+    assert.equal(body.action, "escalate");
+    assert.equal(body.status, "invalid_response");
+    assert.equal(body.scores.blast_radius.status, "invalid_response");
+    assert.equal(body.scores.blast_radius.score, null);
+  });
+});
+
+test("verdict_gate rejects claim answers whose probabilities do not sum to one", async () => {
+  await withMock(() => ({
+    ...STRONG_REVIEW,
+    safe_to_apply: { noul: 0.95 },
+    claim_0: { choice: "verified", confidence: 0.99, probabilities: { verified: 0.6, contradicted: 0.6, unsupported: 0.6 } },
+  }), async (client) => {
+    const result = await client.callTool({ name: "verdict_gate", arguments: GATE_ARGS });
+    const body = payload(result);
+    assert.equal(body.verification.summary.invalid_response, 1);
+    assert.equal(body.verification.results[0].verdict, null);
+    assert.equal(body.action, "escalate");
+  });
+});
+
