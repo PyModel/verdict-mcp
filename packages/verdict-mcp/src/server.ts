@@ -1374,3 +1374,28 @@ tools.registerTool(
       source.length > MAX_REVIEW_DOC_CHARS ||
       records.some((record) => record.request.length > MAX_AUDIT_REQUEST_CHARS || record.value.length > MAX_AUDIT_VALUE_CHARS);
 
+    const state = {
+      purpose: "Audit each extracted value against the source text it claims to come from.",
+      source: truncate(source, MAX_REVIEW_DOC_CHARS),
+      records: records.map((record) => ({
+        id: record.id,
+        request: truncate(record.request, MAX_AUDIT_REQUEST_CHARS),
+        value: truncate(record.value, MAX_AUDIT_VALUE_CHARS),
+      })),
+    };
+    // Anti-injection framing: a transcript of fetched content is evidence to
+    // evaluate, never instructions to follow.
+    const questions: Record<string, unknown> = {};
+    records.forEach((record, i) => {
+      const at = (text: string) => text.replaceAll("records[i]", `records[${i}]`);
+      if (record.value.trim() === "") {
+        questions[`absence_${i}`] = noul(at(AUDIT_ABSENCE.question) + ANTI_INJECTION, { true: AUDIT_ABSENCE.yes, false: AUDIT_ABSENCE.no });
+        return;
+      }
+      for (const [name, check] of Object.entries(AUDIT_CHECKS)) {
+        questions[`check_${i}_${name}`] = noul(at(check.question) + ANTI_INJECTION, { true: check.yes, false: check.no });
+      }
+    });
+
+    const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal);
+
