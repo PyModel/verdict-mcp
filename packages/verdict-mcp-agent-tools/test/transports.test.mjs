@@ -294,3 +294,39 @@ test("Cloudflare token priority, double envelope, state, usage, and safe errors"
   });
 });
 
+test("Vercel factory forwards evaluate request and pure adaptation preserves confidence", async () => {
+  let call;
+  const raw = { item: { type: "choice", choice: "beta", probabilities: { alpha: 0.2, beta: 0.8 } }, yes: { type: "boolean", probability: 0.7 } };
+  const result = { answers: raw, usage: { inputTokens: 13, outputTokens: 3 }, providerMetadata: { typesafe: { confidence: { item: 0.92 } } } };
+  const factory = createVercelDriver(async (args) => { call = args; return result; });
+  const reply = await askJev(factory.create({ AI_GATEWAY_API_KEY: "ai-secret" }), input);
+  assert.equal(reply.model, "typesafe-ai/jev");
+  assert.deepEqual(reply.usage, usage);
+  assert.equal(call.signal, signal);
+  assert.equal(call.model, "typesafe-ai/jev");
+  assert.deepEqual(call.questions, { item: { type: "choice", instructions: undefined, criteria: questions.item.criteria }, yes: { type: "boolean", instructions: undefined, criteria: undefined } });
+  assert.deepEqual(reply.answer, { item: { ...answers.item, confidence: 0.92 }, yes: answers.yes });
+  assert.deepEqual(adaptVercelAnswers({ yes: raw.yes, rank: { type: "score", score: 1, probabilities: { "0": 0.2, "1": 0.8 } } }, {}), { yes: answers.yes, rank: { type: "score", score: 1, probabilities: { "0": 0.2, "1": 0.8 }, confidence: null } });
+  const failing = createVercelDriver(async () => { throw Object.assign(new Error("body-secret"), { statusCode: 403 }); });
+  rejected(await askJev(failing.create({ AI_GATEWAY_API_KEY: "ai-secret" }), input), "request_failed", /request failed/);
+  const malformed = createVercelDriver(async () => ({ ...result, answers: { item: raw.item } }));
+  rejected(await askJev(malformed.create({ AI_GATEWAY_API_KEY: "ai-secret" }), input), "answer_id_mismatch", /provider vercel question yes.*missing answer/);
+});
+
+test("Vercel zero data retention is opt-in via JEV_VERCEL_ZERO_DATA_RETENTION", async () => {
+  const result = { answers: { item: answers.item, yes: { type: "boolean", probability: 0.7 } }, usage: { inputTokens: 13, outputTokens: 3 } };
+  for (const [value, expected] of [[undefined, false], ["", false], ["0", false], ["false", false], ["FaLsE", false], ["1", true], ["true", true], ["TRUE", true]]) {
+    let call;
+    const env = { AI_GATEWAY_API_KEY: "ai-secret", ...(value === undefined ? {} : { JEV_VERCEL_ZERO_DATA_RETENTION: value }) };
+    await askJev(createVercelDriver(async (args) => { call = args; return result; }).create(env), input);
+    assert.equal("providerOptions" in call, expected, `value ${JSON.stringify(value)}`);
+    if (expected) assert.deepEqual(call.providerOptions, { gateway: { zeroDataRetention: true } });
+  }
+  for (const value of ["yes", "tru", " true ", "2"]) {
+    let calls = 0;
+    assert.throws(
+      () => createVercelDriver(async () => { calls++; return result; }).create({ AI_GATEWAY_API_KEY: "ai-secret", JEV_VERCEL_ZERO_DATA_RETENTION: value }),
+      /^Error: JEV_VERCEL_ZERO_DATA_RETENTION must be unset, empty, 0, false, 1, or true\.$/,
+    );
+    assert.equal(calls, 0);
+    let fetches = 0;
