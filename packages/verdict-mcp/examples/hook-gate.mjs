@@ -165,3 +165,23 @@ function parseArgs(argv) {
   return options;
 }
 
+// SDK close alone can take four seconds. Capture its owned PID before close
+// clears it, and ensure termination inside our three-second cleanup margin.
+export async function closeTransport(transport) {
+  if (!transport) return;
+  const pid = transport.pid;
+  const kill = () => {
+    if (pid) {
+      try { process.kill(pid, "SIGKILL"); } catch {}
+    }
+  };
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => { kill(); resolve(); }, 2_500);
+  });
+  try {
+    await Promise.race([transport.close(), deadline]);
+  } catch { kill(); }
+  finally { clearTimeout(timer); }
+}
+
