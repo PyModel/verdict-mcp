@@ -206,3 +206,41 @@ test("reserved object keys remain owned criteria and answer IDs", async () => {
   }
 });
 
+test("TypeSafe client binds key and base URL at creation, forwards request and cancellation", async () => {
+  const calls = [];
+  await withFetch(async (url, init) => {
+    calls.push({ url, init });
+    return Response.json({ answers, usage });
+  }, async () => {
+    const transport = typesafe.create({ TYPESAFE_API_KEY: "ts-secret", TYPESAFE_BASE_URL: "https://local.typesafe.test" });
+    const reply = await askJev(transport, input);
+    assert.deepEqual(reply.usage, usage);
+    assert.equal(reply.model, "jev-latest");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "https://local.typesafe.test/v1/systemone");
+    assert.equal(calls[0].init.headers.Authorization, "Bearer ts-secret");
+    assert.deepEqual(JSON.parse(calls[0].init.body), { state: input.state, questions, model: "jev-latest" });
+  });
+  await withFetch(async () => Response.json({ error: "body-secret" }, { status: 400 }), async () => {
+    rejected(await askJev(typesafe.create({ TYPESAFE_API_KEY: "ts-secret" }), input), "request_failed", /request failed/);
+  });
+});
+
+test("OpenRouter maps latest and pinned slugs, sends exact envelope and redacts HTTP errors", async () => {
+  for (const [requested, expected] of [
+    ["jev-latest", "~typesafe/jev-latest"],
+    ["typesafe/jev-latest", "~typesafe/jev-latest"],
+    ["~typesafe/jev-latest", "~typesafe/jev-latest"],
+    ["jev-1.13", "typesafe/jev-1.13"],
+    ["typesafe/jev-1.13", "typesafe/jev-1.13"],
+  ]) assert.equal(openrouterJevModel(requested), expected);
+  const calls = [];
+  await withFetch(async (url, init) => {
+    calls.push({ url, init });
+    return Response.json(calls.length === 1 ? { answers, usage, model: "typesafe/jev-1.13-20260917" } : { answers, usage });
+  }, async () => {
+    const transport = openrouter.create({ OPENROUTER_API_KEY: "sk-or-secret" });
+    assert.equal((await askJev(transport, input)).model, "typesafe/jev-1.13-20260917");
+    assert.equal((await askJev(transport, { ...input, model: "typesafe/jev-1.12" })).model, "typesafe/jev-1.12");
+    for (const model of ["typesafe/jev-latest", "~typesafe/jev-latest", "jev-1.13"]) await askJev(transport, { ...input, model });
+    assert.equal(calls[0].url, "https://openrouter.ai/api/alpha/decisions");
