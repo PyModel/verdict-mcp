@@ -2052,3 +2052,43 @@ test("verdict_find accepts exists=0 as absent and tied maximum choices", async (
   });
 });
 
+const BAD_RELATIONS = [
+  undefined, null, true, "bad", [], {},
+  ...["toString", "__proto__", "constructor", 0, true, {}, ["supports"]].map((choice) => ({ ...pick("supports", RELATION_KEYS), choice })),
+  ...[undefined, null, {}, [], "bad", 1, { supports: 1 },
+    { supports: 1, contradicts: 0, says_nothing: 0, alien: 0 },
+    { supports: "0.9", contradicts: 0.1, says_nothing: 0 },
+    { supports: null, contradicts: 1, says_nothing: 0 },
+    { supports: 1.2, contradicts: -0.2, says_nothing: 0 },
+    { supports: 0.9, contradicts: 0.9, says_nothing: 0 },
+    { supports: 0.1, contradicts: 0.9, says_nothing: 0 },
+  ].map((probabilities) => ({ choice: "supports", confidence: 0.99, probabilities })),
+  ...["0.99", 2, -1, true, {}, []].map((confidence) => ({ ...pick("supports", RELATION_KEYS), confidence })),
+];
+for (const [i, relation] of BAD_RELATIONS.entries()) {
+  test(`verdict_verify rejects malformed relation case ${i} without affecting other claims`, async () => {
+    await checkAnswer("verdict_verify", { ...VERIFY_ARGS, claims: ["Valid claim", "Invalid claim"] }, {
+      relation_claim0: pick("supports", RELATION_KEYS), relation_claim1: relation,
+    }, (body) => {
+      assert.equal(body.results[0].verdict, "verified");
+      assert.equal(body.results[0].action, "auto");
+      invalidClaim(body.results[1]);
+      assert.deepEqual(body.summary, { verified: 1, contradicted: 0, unsupported: 0, needs_review: 1 });
+    });
+  });
+}
+for (const confidence of [undefined, null, 0]) {
+  test(`verdict_verify preserves valid relation with confidence=${String(confidence)}`, async () => {
+    for (const auto_accept of [0, 0.8]) {
+      await checkAnswer("verdict_verify", { ...VERIFY_ARGS, auto_accept }, {
+        relation_claim0: { ...pick("supports", RELATION_KEYS), confidence },
+      }, (body) => {
+        const result = body.results[0];
+        assert.equal(result.status, undefined);
+        assert.equal(result.verdict, "verified");
+        assert.equal(result.confidence, confidence ?? null);
+        assert.equal(result.action, confidence === 0 && auto_accept === 0 ? "auto" : "review");
+      });
+    }
+  });
+}
