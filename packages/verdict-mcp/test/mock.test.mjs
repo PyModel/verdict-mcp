@@ -1133,3 +1133,33 @@ test("verdict_decide escalate_on_contradiction withdraws a contradicted recommen
   });
 });
 
+test("verdict_decide escalate_on_contradiction keeps a non-contradicted recommendation", async () => {
+  await withMock(() => ({
+    recommendation: pick("option_1", REC_KEYS),
+    check_0_0: pick("contradicted", CHECK_KEYS),
+    check_1_0: pick("supported", CHECK_KEYS),
+  }), async (client) => {
+    const result = await client.callTool({
+      name: "verdict_decide",
+      arguments: { ...DECIDE_ARGS, escalate_on_contradiction: true },
+    });
+    const body = payload(result);
+    // The contradiction belongs to option_0, not the recommendation (option_1).
+    assert.equal(body.recommendation.selected, "sqlite");
+    assert.equal(body.recommendation.status, undefined);
+    assert.deepEqual(body.recommendation.contradicted_requirements, []);
+    assert.deepEqual(body.warnings, []);
+  });
+});
+
+// ── verdict_audit ────────────────────────────────────────────────────────────────
+
+const AUDIT_ARGS = {
+  source: "Invoice INV-7734. Total $1,240.00. Due 2026-10-15. Late fee 1.5% per month.",
+  records: [
+    { id: "total", request: "The invoice total amount", value: "$1,240.00" },
+    { id: "due_date", request: "The due date in YYYY-MM-DD", value: "2026-10-15" },
+  ],
+};
+const AUDIT_CHECK_NAMES = ["hallucinated", "off_target", "incomplete", "format"];
+
