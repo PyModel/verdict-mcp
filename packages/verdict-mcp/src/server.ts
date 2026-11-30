@@ -605,3 +605,40 @@ tools.registerTool(
     const autoAccept = auto_accept ?? 0.85;
     const minMargin = minimum_margin ?? 0.5;
 
+    // Preserve caller IDs exactly; use opaque internal keys (i0/c0) for the
+    // wire so sanitization can never rename or collide externally, and
+    // reject duplicate supplied IDs rather than silently suffixing them.
+    // Generated fallbacks (item0/class0 style) avoid every supplied or
+    // already-used ID, so an omitted id can never collide with an explicit
+    // one — the same two-phase pattern verdict_rerank uses for candidate IDs.
+    const suppliedItemIds = new Set<string>();
+    for (const it of rawItems) {
+      if (it.id != null) {
+        if (suppliedItemIds.has(it.id)) throw new Error(`Duplicate item id: ${it.id}`);
+        suppliedItemIds.add(it.id);
+      }
+    }
+    const usedItemIds = new Set(suppliedItemIds);
+    const items = rawItems.map((it, i) => {
+      let external: string;
+      if (it.id != null) {
+        external = it.id;
+      } else {
+        external = `item${i}`;
+        let suffix = 2;
+        while (usedItemIds.has(external)) external = `item${i}_${suffix++}`;
+      }
+      usedItemIds.add(external);
+      return { external, key: `i${i}`, text: truncate(it.text, MAX_ITEM_CHARS) };
+    });
+    const suppliedClassIds = new Set<string>();
+    for (const c of rawClasses) {
+      if (c.id != null) {
+        if (suppliedClassIds.has(c.id)) throw new Error(`Duplicate class id: ${c.id}`);
+        suppliedClassIds.add(c.id);
+      }
+    }
+    const usedClassIds = new Set(suppliedClassIds);
+    const classes = rawClasses.map((c, i) => {
+      let external: string;
+      if (c.id != null) {
