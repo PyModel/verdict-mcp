@@ -118,3 +118,33 @@ async function askJev(state: unknown, questions: Record<string, unknown>, signal
   return { ...result, answers: (isRecord(result.answers) ? result.answers : {}) as Record<string, any> };
 }
 
+const text = (payload: unknown) => ({
+  content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
+});
+
+// Tool inputs are strict: unknown top-level keys are rejected instead of
+// silently stripped, so a client typos-as-error rather than typos-as-default.
+// Nested fixed-shape objects are strict for the same reason; `context`
+// deliberately stays an open record.
+const strictShape = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict();
+
+const evidenceSchema = z.union([
+  z.string().describe("A single evidence document."),
+  z
+    .object({
+      id: z.string().optional().describe("Short identifier for this evidence item."),
+      text: z.string().describe("The evidence text."),
+    })
+    .strict()
+    .describe("A single evidence item."),
+  z
+    .array(
+      z.object({
+        id: z.string().optional().describe("Short identifier for this evidence item (e.g. 'site-html', 'rfc-4.1.3')."),
+        text: z.string().describe("The evidence text."),
+      }).strict(),
+    )
+    .min(1)
+    .describe("Multiple evidence items; each claim is also matched to the item it rests on."),
+]);
+
