@@ -67,3 +67,36 @@ test("ensureUniqueIds assigns fallbacks and resolves collisions", () => {
   assert.equal(renamed.size, 1);
 });
 
+test("truncate marks truncated text", () => {
+  const out = truncate("abcdef", 3);
+  assert.equal(out.length > 3, true);
+  assert.match(out, /…truncated\]$/);
+  assert.equal(truncate("abc", 3), "abc");
+});
+
+test("verifyAction gates on auto-accept threshold", () => {
+  assert.equal(verifyAction(0.8, 0.8), "auto");
+  assert.equal(verifyAction(0.79, 0.8), "review");
+  assert.equal(verifyAction(0.99, 0.8), "auto");
+});
+
+test("screenRecommendation escalates by injection then demotes junk", () => {
+  assert.deepEqual(screenRecommendation({ injection: 0.9, blockAt: 0.75, reviewAt: 0.25 }).action, "block");
+  assert.deepEqual(screenRecommendation({ injection: 0.4, blockAt: 0.75, reviewAt: 0.25 }).action, "review");
+  assert.deepEqual(screenRecommendation({ injection: 0.01, blockAt: 0.75, reviewAt: 0.25 }).action, "pass");
+  assert.deepEqual(
+    screenRecommendation({ injection: 0.01, substance: 0.1, blockAt: 0.75, reviewAt: 0.25 }).action,
+    "skip",
+  );
+  assert.deepEqual(
+    screenRecommendation({ injection: 0.01, relevance: 0.05, blockAt: 0.75, reviewAt: 0.25 }).action,
+    "skip",
+  );
+});
+
+test("existsVerdict uses cookbook thresholds", () => {
+  assert.equal(existsVerdict(0.98), "answered");
+  assert.equal(existsVerdict(0.46), "partial");
+  assert.equal(existsVerdict(0.14), "absent");
+});
+
