@@ -244,3 +244,53 @@ test("OpenRouter maps latest and pinned slugs, sends exact envelope and redacts 
     assert.equal((await askJev(transport, { ...input, model: "typesafe/jev-1.12" })).model, "typesafe/jev-1.12");
     for (const model of ["typesafe/jev-latest", "~typesafe/jev-latest", "jev-1.13"]) await askJev(transport, { ...input, model });
     assert.equal(calls[0].url, "https://openrouter.ai/api/alpha/decisions");
+    assert.equal(calls[0].init.method, "POST");
+    assert.deepEqual(calls[0].init.headers, { Authorization: "Bearer sk-or-secret", "Content-Type": "application/json", "X-Title": "verdict-mcp", "X-OpenRouter-Title": "verdict-mcp" });
+    assert.equal(calls[0].init.signal, signal);
+    assert.deepEqual(JSON.parse(calls[0].init.body), { model: "~typesafe/jev-latest", state: input.state, questions });
+    assert.deepEqual(calls.map((call) => JSON.parse(call.init.body).model), ["~typesafe/jev-latest", "typesafe/jev-1.12", "~typesafe/jev-latest", "~typesafe/jev-latest", "typesafe/jev-1.13"]);
+  });
+  for (const model of [null, 1, "", " "]) {
+    await withFetch(async () => Response.json({ answers, usage, model }), async () => {
+      rejected(await askJev(openrouter.create({ OPENROUTER_API_KEY: "sk-or-secret" }), input), "invalid_model", /question <response>.*model/);
+    });
+  }
+  for (const response of [new Response("body-secret", { status: 403 }), new Response("body-secret", { status: 200 })]) {
+    await withFetch(async () => response, async () => {
+      rejected(await askJev(openrouter.create({ OPENROUTER_API_KEY: "sk-or-secret" }), input), "request_failed", /request failed/);
+    });
+  }
+  await withFetch(async () => Response.json({ usage }), async () => {
+    rejected(await askJev(openrouter.create({ OPENROUTER_API_KEY: "sk-or-secret" }), input), "malformed_answer", /question <response>.*answers/);
+  });
+  await withFetch(async () => { throw new Error("body-secret sk-or-secret"); }, async () => {
+    rejected(await askJev(openrouter.create({ OPENROUTER_API_KEY: "sk-or-secret" }), input), "request_failed", /request failed/);
+  });
+});
+
+test("Cloudflare token priority, double envelope, state, usage, and safe errors", async () => {
+  const calls = [];
+  const env = { CLOUDFLARE_API_TOKEN: "low-secret", JEV_CLOUDFLARE_API_TOKEN: "high-secret", CLOUDFLARE_ACCOUNT_ID: "account" };
+  await withFetch(async (url, init) => {
+    calls.push({ url, init });
+    return Response.json({ success: true, result: { state: "Completed", result: { answers, usage, model: "typesafe/jev" } } });
+  }, async () => {
+    const transport = cloudflare.create(env);
+    assert.deepEqual((await askJev(transport, input)).usage, usage);
+    assert.equal(calls[0].url, "https://api.cloudflare.com/client/v4/accounts/account/ai/run");
+    assert.deepEqual(calls[0].init.headers, { Authorization: "Bearer high-secret", "Content-Type": "application/json" });
+    assert.equal(calls[0].init.signal, signal);
+    assert.deepEqual(JSON.parse(calls[0].init.body), { model: "typesafe/jev", input: { state: input.state, questions } });
+    assert.equal((await transport.ask({ ...input, model: "typesafe/jev-1.2" })).model, "typesafe/jev");
+    assert.equal(JSON.parse(calls[1].init.body).model, "typesafe/jev-1.2");
+  });
+  for (const response of [new Response("body-secret", { status: 401 }), Response.json({ success: false, errors: ["body-secret"] }), Response.json({ result: { state: "Failed body-secret" } }), new Response("body-secret", { status: 200 })]) {
+    await withFetch(async () => response, async () => {
+      rejected(await askJev(cloudflare.create(env), input), "request_failed", /request failed/);
+    });
+  }
+  await withFetch(async () => { throw new Error("body-secret high-secret"); }, async () => {
+    rejected(await askJev(cloudflare.create(env), input), "request_failed", /request failed/);
+  });
+});
+
