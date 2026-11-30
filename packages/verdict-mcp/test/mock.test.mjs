@@ -1878,3 +1878,52 @@ test("verdict_verify marks a claim invalid_response when the relation answer is 
   });
 });
 
+test("verdict_verify still returns verified verdicts on a complete response", async () => {
+  await withMock(() => ({ relation_claim0: pick("supports", ["supports", "contradicts", "says_nothing"]) }), async (client) => {
+    const result = await client.callTool({ name: "verdict_verify", arguments: VERIFY_ARGS });
+    const body = payload(result);
+    assert.equal(body.results[0].status, undefined);
+    assert.equal(body.results[0].verdict, "verified");
+    assert.equal(body.summary.verified, 1);
+    assertWireResult(result, {
+      tool: "verdict_verify", model: "jev-latest", provider: "local", auto_accept: 0.8, subject_at: 0.5,
+      summary: { verified: 1, contradicted: 0, unsupported: 0, needs_review: 0 },
+      results: [{
+        id: "claim0", claim: VERIFY_ARGS.claims[0], verdict: "verified",
+        probabilities: { supports: 0.95, contradicts: 0.025, says_nothing: 0.025 },
+        confidence: 0.99, action: "auto", supporting_evidence: null, same_subject: null,
+      }],
+      usage: { input_tokens: 10, output_tokens: 10 },
+    });
+  });
+});
+
+test("verdict_verify keeps a real evidence id named none distinct from its no-source option", async () => {
+  await withMock((request) => {
+    const criteria = request.questions.source_claim0.criteria;
+    assert.equal(criteria.none, null);
+    const noSourceKey = Object.entries(criteria).find(([, description]) =>
+      description === "No single evidence item contains the content the claim depends on"
+    )?.[0];
+    assert.ok(noSourceKey);
+    assert.notEqual(noSourceKey, "none");
+    return {
+      relation_claim0: pick("supports", Object.keys(request.questions.relation_claim0.criteria)),
+      source_claim0: pick("none", Object.keys(criteria)),
+    };
+  }, async (client) => {
+    const result = await client.callTool({
+      name: "verdict_verify",
+      arguments: {
+        claims: ["The release is ready."],
+        evidence: [
+          { id: "none", text: "The release checks passed." },
+          { id: "notes", text: "Unrelated planning notes." },
+        ],
+      },
+    });
+    const body = payload(result);
+    assert.equal(body.results[0].supporting_evidence, "none");
+  });
+});
+
