@@ -1622,3 +1622,44 @@ function validateNoulAnswer(answer: unknown): number | null {
   return a.noul;
 }
 
+// Shared projection of the patch-review half. Unknown confidence escalates:
+// a rubric the model was not confident about cannot support auto.
+function projectReviewHalf(
+  answers: Record<string, any>,
+  thresholds: { autoAccept: number; reviewAt: number; compositeFloor: number },
+  truncated: boolean,
+): {
+  action: "auto" | "review" | "escalate";
+  composite: number | null;
+  status?: "invalid_response";
+  reason_codes: string[];
+  limiting_rubrics: string[];
+  safe_to_apply: number | null;
+  scores: Record<string, { score: number | null; confidence: number | null; probabilities: Record<string, number> | null; status?: "invalid_response" }>;
+  weights: Record<string, number>;
+  thresholds: { auto_accept: number; review_at: number; composite_floor: number };
+} {
+  const rubrics = ["correctness", "spec_match", "test_gap", "blast_radius"] as const;
+  const scores: Record<string, { score: number | null; confidence: number | null; probabilities: Record<string, number> | null; status?: "invalid_response" }> = {};
+  const valid: Record<string, { score: number; confidence: number | null }> = {};
+  let invalid = false;
+  for (const key of rubrics) {
+    const parsed = validateScoreAnswer(answers[key]);
+    if (!parsed) {
+      scores[key] = { score: null, confidence: null, probabilities: null, status: "invalid_response" };
+      invalid = true;
+    } else {
+      scores[key] = parsed;
+      valid[key] = parsed;
+    }
+  }
+  const safeToApply = validateNoulAnswer(answers.safe_to_apply);
+  if (safeToApply === null) invalid = true;
+
+  const base = {
+    safe_to_apply: safeToApply,
+    scores,
+    weights: { ...REVIEW_WEIGHTS },
+    thresholds: { auto_accept: thresholds.autoAccept, review_at: thresholds.reviewAt, composite_floor: thresholds.compositeFloor },
+  };
+
