@@ -62,3 +62,35 @@ The server speaks MCP over stdio by default and exposes tools named `verdict_*`.
 
 ## Tools
 
+| Tool | What it answers |
+| --- | --- |
+| `verdict_screen` | Is this fetched or pasted text safe to put in context? |
+| `verdict_verify` | Do these claims hold against this evidence? |
+| `verdict_noul` | How likely is each stated proposition? |
+| `verdict_find` | Which candidate answers the query — and does any candidate answer it? |
+| `verdict_rerank` | How should every candidate be ordered by relevance? |
+| `verdict_classify` | Which class from one shared catalog applies to each item? |
+| `verdict_decide` | Which of 2–6 bounded options fits the evidence and priorities? |
+| `verdict_compare` | Do two passages agree, contradict, or discuss different facts? |
+| `verdict_extract` | Which regex candidate is the verbatim field value? |
+| `verdict_audit` | Are these extracted values faithful to the source text? |
+| `verdict_review` | Is this patch actually done, per the request? |
+| `verdict_gate` | Does the patch pass review *and* do the completion claims verify? |
+
+Full arguments, output shapes, limits, and failure modes:
+[tool reference](https://github.com/PyModel/verdict-mcp/blob/main/packages/verdict-mcp/skills/verdict/reference/tools.md).
+
+## Configuration
+
+| Variable | Purpose |
+| --- | --- |
+| `JEV_API_BASE_URL` | Required local endpoint URL |
+| `JEV_API_KEY` | Optional bearer token for the local endpoint |
+| `JEV_PROVIDER` | Force a provider: `local`, `typesafe`, `openrouter`, `cloudflare`, or `vercel` |
+| `VERDICT_MCP_MODEL` | Model slug for providers that route by model; default `jev-latest`. The Verdict app ignores it. |
+| `VERDICT_MCP_REQUEST_TIMEOUT_MS` | Whole-request deadline; default `60000` |
+| `VERDICT_MCP_MAX_ATTEMPTS` | Attempts for 408, 409, 429, and 5xx; default `3` |
+| `VERDICT_MCP_TRANSPORT` | Set to `http` to start the HTTP transport instead of stdio |
+
+## HTTP mode
+
