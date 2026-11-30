@@ -514,3 +514,39 @@ test("verdict_noul labels decisive probabilities and routes context through stat
   );
 });
 
+test("verdict_noul omits context from state when none is supplied", async () => {
+  await withMock(
+    () => ({ p_proposition0: { noul: 0.9 } }),
+    async (client, requests) => {
+      const result = await client.callTool({
+        name: "verdict_noul",
+        arguments: { propositions: ["Paris is the capital of France"] },
+      });
+      assert.notEqual(result.isError, true);
+      assert.equal(payload(result).status, "ok");
+      assert.equal(requests[0].body.state.context, null);
+    },
+  );
+});
+
+test("verdict_noul fails closed on malformed answers without any auto classification", async () => {
+  await withMock(
+    () => ({ p_proposition0: { noul: 1.5 }, p_proposition1: { noul: 0.9 } }),
+    async (client) => {
+      const result = await client.callTool({
+        name: "verdict_noul",
+        arguments: { propositions: ["The patch is ready", "The tests pass"] },
+      });
+      assert.notEqual(result.isError, true);
+      const body = payload(result);
+      assert.equal(body.status, "invalid_response");
+      assert.deepEqual(body.invalid, [body.results[0].id]);
+      assert.equal(body.results[0].probability, null);
+      assert.equal(body.results[0].label, null);
+      assert.equal(body.results[0].auto, false);
+      assert.equal(body.results[1].probability, 0.9);
+      assert.equal(body.results.every((r) => r.auto === false), true);
+    },
+  );
+});
+
