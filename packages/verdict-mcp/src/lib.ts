@@ -251,3 +251,32 @@ export function rerankByScore<T extends object>(candidates: T[], scores: number[
     .sort((a, b) => b.relevance - a.relevance);
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Patch review and completion gate (verdict_review / verdict_gate)
+// Thresholds are parameters and arithmetic stays here.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Max completion claims per verdict_gate call; each claim adds one Choice question. */
+export const MAX_GATE_CLAIMS = 16;
+
+/** Max evidence items per verdict_gate call, so one request stays bounded. */
+export const MAX_GATE_EVIDENCE_ITEMS = 16;
+
+/** Aggregate evidence budget (characters) per verdict_gate call, before per-item truncation. */
+export const MAX_GATE_EVIDENCE_CHARS = 200_000;
+
+/** Per-document cap (characters) for request, diff, tests, and evidence texts. */
+export const MAX_REVIEW_DOC_CHARS = 50_000;
+
+/** Max files in one per-file review (verdict_review / verdict_gate files mode). */
+export const MAX_REVIEW_FILES = 16;
+
+/** Combined-state budget (characters): request + tests + all file diffs for one per-file review. */
+export const MAX_REVIEW_FILES_TOTAL_CHARS = 200_000;
+
+/** Per-file path cap (characters) in per-file review; paths are identifiers, not documents. */
+export const MAX_REVIEW_FILE_PATH_CHARS = 500;
+
+/** Per-claim cap (characters) in verdict_gate; claims are bounded assertions. */
+export const MAX_CLAIM_CHARS = 2_000;
+
