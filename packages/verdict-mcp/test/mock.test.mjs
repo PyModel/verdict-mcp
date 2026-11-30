@@ -463,3 +463,54 @@ test("local endpoint rejects a non-object answers envelope and fails closed on a
   );
 });
 
+test("local endpoint fails closed in the tool when an answer is missing", async () => {
+  // A missing injection answer must not screen as a clean pass; the tool
+  // reports invalid_response rather than the transport aborting the call.
+  await withMock(
+    () => ({ substance: { noul: 0.9 } }),
+    async (client) => {
+      const result = await client.callTool({ name: "verdict_screen", arguments: { text: "Release notes for v1.2.3" } });
+      assert.notEqual(result.isError, true);
+      const body = payload(result);
+      assert.equal(body.status, "invalid_response");
+      assert.equal(body.recommendation.action, "review");
+      assert.equal(body.probabilities.injection, null);
+      assert.equal(body.probabilities.substance, 0.9);
+    },
+    localEnv,
+  );
+});
+
+test("verdict_noul labels decisive probabilities and routes context through state", async () => {
+  await withMock(
+    () => ({ p_proposition0: { noul: 0.93 }, p_proposition1: { noul: 0.08 }, p_proposition2: { noul: 0.5 } }),
+    async (client, requests) => {
+      const result = await client.callTool({
+        name: "verdict_noul",
+        arguments: {
+          propositions: ["Paris is the capital of France", "The moon is made of cheese", "A fair coin lands heads"],
+          context: "General knowledge, no supplied documents.",
+        },
+      });
+      assert.notEqual(result.isError, true);
+      const body = payload(result);
+      assert.equal(body.status, "ok");
+      assert.deepEqual(
+        body.results.map((r) => [r.label, r.auto]),
+        [
+          ["likely", true],
+          ["unlikely", true],
+          ["uncertain", false],
+        ],
+      );
+      // One Noul per proposition; ids carry through to the question keys.
+      const questions = Object.keys(requests[0].body.questions);
+      assert.equal(questions.length, 3);
+      for (const r of body.results) {
+        assert.ok(questions.includes(`p_${r.id}`));
+      }
+      assert.equal(requests[0].body.state.context[0].text, "General knowledge, no supplied documents.");
+    },
+  );
+});
+
