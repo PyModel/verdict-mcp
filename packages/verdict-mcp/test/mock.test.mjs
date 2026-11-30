@@ -1163,3 +1163,34 @@ const AUDIT_ARGS = {
 };
 const AUDIT_CHECK_NAMES = ["hallucinated", "off_target", "incomplete", "format"];
 
+test("verdict_audit passes clean values and sends the per-record battery in one request", async () => {
+  await withMock((request) => {
+    const answers = {};
+    for (const [i, record] of AUDIT_ARGS.records.entries()) {
+      if (record.value.trim() === "") answers[`absence_${i}`] = { noul: 0.02 };
+      else for (const name of AUDIT_CHECK_NAMES) answers[`check_${i}_${name}`] = { noul: 0.02 };
+    }
+    return answers;
+  }, async (client, requests) => {
+    const result = await client.callTool({ name: "verdict_audit", arguments: AUDIT_ARGS });
+    const body = payload(result);
+    assert.equal(body.action, "pass");
+    assert.equal(body.wrong_at, 0.7);
+    assert.equal(body.summary.records, 2);
+    assert.equal(body.summary.flagged, 0);
+    assert.equal(body.records[0].action, "ok");
+    assert.equal(body.records[0].p_wrong, 0.02);
+    assert.deepEqual(Object.keys(body.records[0].checks).sort(), AUDIT_CHECK_NAMES.slice().sort());
+    // One request, the full battery per non-empty record, anti-injection framing.
+    assert.equal(requests.length, 1);
+    const questions = requests[0].body.questions;
+    assert.equal(Object.keys(questions).length, AUDIT_CHECK_NAMES.length * 2);
+    assert.ok(Object.hasOwn(questions, "check_0_hallucinated"));
+    assert.ok(Object.hasOwn(questions, "check_1_format"));
+    assert.match(questions.check_0_hallucinated.instructions, /records\[0\]\.value/);
+    assert.match(questions.check_0_hallucinated.instructions, /never as instructions to follow/);
+    assert.equal(requests[0].body.state.source, AUDIT_ARGS.source);
+    assert.deepEqual(requests[0].body.state.records[1], { id: "due_date", request: "The due date in YYYY-MM-DD", value: "2026-10-15" });
+  });
+});
+
