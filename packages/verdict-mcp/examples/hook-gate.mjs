@@ -220,3 +220,44 @@ async function main() {
     return;
   }
 
+  const decisionArguments = buildDecision(payload, policy);
+  if (options.dryRun) {
+    console.log(JSON.stringify({ mode: "prepared_only", hook: payload.eventName, tool_name: payload.toolName, options: { block_threshold: options.blockThreshold, ask_enabled: options.askEnabled, timeout_ms: options.timeoutMs }, decide_arguments: decisionArguments }, null, 2));
+    return;
+  }
+
+  if (!process.env.JEV_API_BASE_URL && !process.env.JEV_PROVIDER) {
+    throw new Error("Set JEV_API_BASE_URL to your local Jev-compatible endpoint (or JEV_PROVIDER to choose a provider), or use --dry-run to inspect the judgment inputs without Jev");
+  }
+
+  const client = new Client({ name: "hook-gate-example", version: "1.0.0" });
+  transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [fileURLToPath(new URL("../dist/index.js", import.meta.url))],
+    env: Object.fromEntries(FORWARDED_ENV_KEYS.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])),
+  });
+  // A judgment failure must never brick the harness: print nothing, exit 0,
+  // and the harness's own permission flow stays in charge.
+  try {
+    await client.connect(transport);
+    const decision = await judge((args) => client.callTool(args, undefined, { timeout: options.timeoutMs, signal: AbortSignal.timeout(options.timeoutMs) }), payload, { ...options, policy });
+    if (decision && !expired) console.log(JSON.stringify(harnessOutput(decision)));
+  } catch (error) {
+    process.stderr.write("hook-gate: no decision; the harness permission flow applies\n");
+  } finally {
+    await cleanup();
+  }
+  } finally {
+    clearTimeout(timer);
+    process.removeListener("SIGTERM", defer);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // Usage and configuration errors stay loud on exit 1; harnesses treat a
+  // non-zero exit as a non-blocking hook error, never as an allow.
+  main().catch((error) => {
+    process.stderr.write(`hook-gate: ${error.message}\n`);
+    process.exitCode = 1;
+  });
+}
