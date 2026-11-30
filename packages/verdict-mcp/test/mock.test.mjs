@@ -267,3 +267,40 @@ test("local endpoint aborts an oversized response body without retrying", async 
   );
 });
 
+test("a hanging endpoint hits the request deadline without retrying", async () => {
+  await withMock(
+    {},
+    async (client, requests) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /exceeded the 200ms deadline/);
+      assert.equal(requests.length, 1);
+    },
+    (port) => localEnv(port, { VERDICT_MCP_REQUEST_TIMEOUT_MS: "200" }),
+    { hang: true },
+  );
+});
+
+test("caller cancellation aborts the in-flight request without retrying and the server survives", async () => {
+  // The client aborts mid-hang; the transport relays the abort (deadline
+  // untouched), never re-sends, and a follow-up call on the same server
+  // completes normally.
+  await withMock(
+    (request) => ({ relation_claim0: pick("supports", Object.keys(request.questions.relation_claim0.criteria)) }),
+    async (client, requests) => {
+      const controller = new AbortController();
+      const pending = client
+        .callTool(
+          { name: "verdict_verify", arguments: { claims: ["The patch is ready"], evidence: "The tests pass" } },
+          { signal: controller.signal },
+        )
+        .then(
+          () => assert.fail("callTool should have rejected"),
+          (error) => error,
+        );
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      controller.abort();
+      const error = await pending;
