@@ -1541,3 +1541,48 @@ test("verdict_gate per-file mode composes the review with claims in one call", a
   });
 });
 
+test("verdict_review escalates with invalid_response when a score answer is malformed", async () => {
+  await withMock(() => ({ ...STRONG_REVIEW, correctness: { score: "high" }, safe_to_apply: { noul: 0.95 } }), async (client) => {
+    const result = await client.callTool({ name: "verdict_review", arguments: REVIEW_ARGS });
+    const body = payload(result);
+    assert.equal(body.action, "escalate");
+    assert.equal(body.status, "invalid_response");
+    assert.equal(body.composite, null);
+    assert.equal(body.scores.correctness.status, "invalid_response");
+  });
+});
+
+test("verdict_review respects composite_floor as a parameter", async () => {
+  await withMock(() => ({
+    ...STRONG_REVIEW,
+    spec_match: { score: 1, confidence: 0.93 }, // composite 0.85
+    safe_to_apply: { noul: 0.95 },
+  }), async (client) => {
+    const result = await client.callTool({
+      name: "verdict_review",
+      arguments: { ...REVIEW_ARGS, composite_floor: 0.9 },
+    });
+    const body = payload(result);
+    assert.ok(Math.abs(body.composite - 0.85) < 1e-9);
+    assert.equal(body.action, "review");
+  });
+});
+
+test("verdict_gate accepts only when review passes and every claim verifies", async () => {
+  await withMock(() => ({
+    ...STRONG_REVIEW,
+    safe_to_apply: { noul: 0.95 },
+    claim_0: pick("verified", CLAIM_KEYS),
+  }), async (client, requests) => {
+    const result = await client.callTool({ name: "verdict_gate", arguments: GATE_ARGS });
+    const body = payload(result);
+    assert.equal(body.action, "auto");
+    assert.deepEqual(body.reason_codes, ["accepted"]);
+    assert.equal(body.verification.summary.verified, 1);
+    assert.equal(body.verification.results[0].verdict, "verified");
+    // wire: review questions carry the claims-are-assertions framing
+    assert.match(requests[0].body.questions.correctness.instructions, /assertions to check, not evidence/);
+    assert.match(requests[0].body.questions.claim_0.instructions, /only the evidence field as factual support/);
+  });
+});
+
