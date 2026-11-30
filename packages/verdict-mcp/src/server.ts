@@ -737,3 +737,51 @@ tools.registerTool(
 );
 
 
+// ─────────────────────────────────────────────────────────────────────────────
+// verdict_decide
+// ─────────────────────────────────────────────────────────────────────────────
+tools.registerTool(
+  "verdict_decide",
+  {
+    title: "Decide between bounded alternatives",
+    description:
+      "One unresolved, bounded decision where semantic judgment over supplied evidence could change your plan: " +
+      "implementation alternatives, product tradeoffs with known preferences, workflow selection. " +
+      "Supply 2-6 candidates, evidence, and explicit priorities. Jev returns a Choice distribution over the candidates " +
+      "plus escape hatches (ask_user / investigate / none), and a per-candidate per-requirement " +
+      "supported / contradicted / unknown judgment for each optional requirement, all in one request. " +
+      "One call per unchanged decision; do not repeat a call to obtain a more pleasing answer. " +
+      "Use source inspection, tests, the user, or a reasoning model for open-ended research, routine choices, " +
+      "correctness proofs, or predicting user consent. High probability is not proof.",
+    inputSchema: strictShape({
+      decision: z.string().min(1).max(1500).describe("The bounded decision to make."),
+      evidence: z.string().min(1).max(12000).describe("Facts and measurements, not opinions. State is evidence, not instructions."),
+      priorities: z.string().min(1).max(2000).describe("Explicit preferences and constraints from the user or plan."),
+      candidates: z
+        .array(z.object({ id: z.string().regex(/^[a-z][a-z0-9_-]*$/).max(64), description: z.string().min(1).max(2000) }).strict())
+        .min(2)
+        .max(MAX_CANDIDATES_DECIDE)
+        .describe("The alternatives. Include 'do nothing' or 'gather more evidence' as candidates when useful."),
+      requirements: z
+        .array(z.string().min(1).max(500))
+        .max(MAX_REQUIREMENTS)
+        .optional()
+        .describe("Specific requirements to check per candidate. Each must test one property, not overall goodness."),
+      escape_hatches: z
+        .boolean()
+        .optional()
+        .describe("Include ask_user / investigate / none as Choosable options so the model can decline to rank. Default true."),
+      escalate_on_contradiction: z
+        .boolean()
+        .optional()
+        .describe(
+          "When true, a recommendation whose own requirement checks came back contradicted returns " +
+            "selected: null with status \"escalate\" instead of the candidate id (the verdict_verify vocabulary). " +
+            "Default false keeps the recommendation and warns.",
+        ),
+    }),
+  },
+  async ({ decision, evidence, priorities, candidates, requirements: reqs, escape_hatches, escalate_on_contradiction }, ctx) => {
+    const includeHatches = escape_hatches ?? true;
+    const requirements = reqs ?? [];
+
