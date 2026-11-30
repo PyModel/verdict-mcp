@@ -2167,3 +2167,44 @@ test("mathematically exact 0.01 sum deltas survive float comparison", async () =
   });
 });
 
+test("verdict_extract accepts a float-broken probability sum that the shared tolerance covers", async () => {
+  // 0.33 + 0.33 + 0.33 sums to 0.99 with a float delta of
+  // 0.010000000000000009, which a bare 0.01 comparison rejects. The shared
+  // PROBABILITY_SUM_TOLERANCE exists for exactly this; extract now uses it.
+  await withMock(() => ({
+    f0: { choice: "c0", confidence: 0.99, probabilities: { c0: 0.33, c1: 0.33, none_of_them: 0.33 } },
+  }), async (client) => {
+    const result = await client.callTool({
+      name: "verdict_extract",
+      arguments: {
+        document: "v1.2.3 and v2.0.0",
+        fields: [{ id: "version", pattern: "[0-9][0-9.]*", description: "The release version number of the software" }],
+      },
+    });
+    const body = payload(result);
+    // Tied-maximum choice at 0.33 is a review, never invalid_response; the
+    // value survives, which is only possible if the sum check passed.
+    assert.equal(body.results[0].status, "review");
+    assert.equal(body.results[0].value, "1.2.3");
+  }, localEnv);
+});
+
+test("unknown top-level input keys are rejected instead of silently stripped", async () => {
+  // Strict tool inputs: a misspelled optional argument like `auto_acceppt`
+  // must surface as an error to the client, not be stripped so the tool runs
+  // with the optional argument silently at its default. (A misspelled
+  // required argument would also have failed under strip mode, so the
+  // optional-argument typo is the case that proves strictness.)
+  await withMock(null, async (client, requests) => {
+    let errored = false;
+    try {
+      const result = await client.callTool({ name: "verdict_verify", arguments: { claims: ["a"], evidence: "b", auto_acceppt: 0.9 } });
+      errored = result.isError === true;
+    } catch {
+      errored = true; // SDK surfaces schema violations as JSON-RPC errors
+    }
+    assert.ok(errored, "unknown top-level key was accepted");
+    assert.equal(requests.length, 0, "tool ran and called the API despite the unknown key");
+  });
+});
+
