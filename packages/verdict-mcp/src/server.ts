@@ -785,3 +785,44 @@ tools.registerTool(
     const includeHatches = escape_hatches ?? true;
     const requirements = reqs ?? [];
 
+    // Reject duplicate candidate IDs and collisions with active escape hatches
+    // so wire-key mapping can never alias or corrupt results.
+    const seenIds = new Set<string>();
+    for (const c of candidates) {
+      if (seenIds.has(c.id)) throw new Error("Duplicate candidate id: " + c.id);
+      if (includeHatches && Object.hasOwn(DECIDE_ESCAPE_HATCHES, c.id)) {
+        throw new Error('Candidate id "' + c.id + '" collides with an escape hatch; rename it or set escape_hatches: false.');
+      }
+      seenIds.add(c.id);
+    }
+
+    // Wire keys are opaque and positional; caller IDs are preserved verbatim
+    // in the result (validated slug IDs need no sanitization).
+    const candidateKeys = candidates.map((c, i) => ({ ...c, key: `option_${i}` }));
+    const candidateKeySet = new Set(candidateKeys.map((c) => c.key));
+
+    const criteria: Record<string, string> = Object.fromEntries(
+      candidateKeys.map((c) => [c.key, c.description]),
+    );
+    if (includeHatches) Object.assign(criteria, DECIDE_ESCAPE_HATCHES);
+
+    const questions: Record<string, unknown> = {
+      recommendation: choice(
+        "Which candidate best fits the decision, evidence, and priorities? " + (includeHatches ? "Select a candidate or an escape hatch. " : "") + "Do not invent missing facts, preferences, or approvals.",
+        criteria,
+      ),
+    };
+    const relationCriteria = {
+      supported: "The evidence and mechanism support this specific requirement",
+      contradicted: "The evidence or mechanism contradicts this specific requirement, not merely another requirement",
+      unknown: "Relevant evidence is missing; neither satisfaction nor violation is established",
+    };
+    candidateKeys.forEach((_c, i) =>
+      requirements.forEach((_r, j) => {
+        questions[`check_${i}_${j}`] = choice(
+          `How does the mechanism in candidates[${i}] relate to requirements[${j}], using the evidence? Judge only this property, not the candidate overall desirability. Missing evidence is not contradiction.`,
+          relationCriteria,
+        );
+      }),
+    );
+
