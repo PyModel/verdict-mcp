@@ -32,3 +32,31 @@ async function withClient(fn) {
   }
 }
 
+function payload(result) {
+  assert.notEqual(result.isError, true, "tool returned an error");
+  const block = result.content?.find((b) => b.type === "text");
+  assert.ok(block, "tool returned no text content");
+  return JSON.parse(block.text);
+}
+
+test("lists the twelve tools", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    const { tools } = await client.listTools();
+    const names = tools.map((t) => t.name).sort();
+    assert.deepEqual(names, [
+      "verdict_audit",
+      "verdict_classify",
+      "verdict_compare",
+      "verdict_decide",
+      "verdict_extract",
+      "verdict_find",
+      "verdict_gate",
+      "verdict_noul",
+      "verdict_rerank",
+      "verdict_review",
+      "verdict_screen",
+      "verdict_verify",
+    ]);
+  });
+});
+
