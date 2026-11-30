@@ -139,3 +139,30 @@ to block:
 ```ts
 import { runHookGate } from "/path/to/verdict-mcp/packages/verdict-mcp/examples/hook-gate-adapter.mjs"
 
+export const JevGate = async () => {
+  return {
+    "tool.execute.before": async (input, output) => {
+      const reason = await runHookGate(
+        { hook_event_name: "PreToolUse", tool_name: input.tool, tool_input: output.args },
+        ["/path/to/verdict-mcp/packages/verdict-mcp/examples/hook-gate.mjs", "--policy-file", "/path/to/policy.md"],
+      )
+      // Intentional denial stays outside the adapter's failure recovery.
+      if (reason) throw new Error(reason)
+    },
+  }
+}
+```
+
+Note that OpenCode's `tool.execute.before` has historically not fired for MCP
+tool calls, only built-in tools; check the current behavior on your version.
+
+## pi
+
+pi extensions return `{ block, reason }` from the `tool_call` event. Create
+`~/.pi/agent/extensions/jev-gate.ts` for global use, or
+`.pi/extensions/jev-gate.ts` in the project, with the same spawn pattern:
+
+```ts
+import { runHookGate } from "/path/to/verdict-mcp/packages/verdict-mcp/examples/hook-gate-adapter.mjs"
+import type { ExtensionAPI } from "@mariozechner/pi-coding-agent"
+
