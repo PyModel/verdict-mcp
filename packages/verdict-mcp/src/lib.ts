@@ -316,3 +316,36 @@ export const VERIFY_CLAIM_CRITERIA: Record<string, string> = {
   unsupported: "The evidence neither supports nor contradicts the claim",
 };
 
+export type PolicyAction = "auto" | "review" | "escalate";
+export type ClaimVerdict = "verified" | "contradicted" | "unsupported";
+
+/** Policy thresholds must satisfy 0 <= review_at <= auto_accept <= 1. */
+export function validatePolicyThresholds(autoAccept: number, reviewAt: number): void {
+  if (
+    !Number.isFinite(autoAccept) ||
+    !Number.isFinite(reviewAt) ||
+    autoAccept < 0 ||
+    autoAccept > 1 ||
+    reviewAt < 0 ||
+    reviewAt > 1 ||
+    reviewAt > autoAccept
+  ) {
+    throw new Error("Thresholds must satisfy 0 <= review_at <= auto_accept <= 1.");
+  }
+}
+
+/** Fill an omitted review_at so a lone low auto_accept cannot invert the pair. */
+export function resolvePolicyThresholds(
+  autoAccept = 0.8,
+  reviewAt?: number,
+): { autoAccept: number; reviewAt: number } {
+  const resolved = reviewAt ?? Math.min(0.5, autoAccept);
+  validatePolicyThresholds(autoAccept, resolved);
+  return { autoAccept, reviewAt: resolved };
+}
+
+/** Truncated input is incomplete context; it never permits auto, only stronger actions. */
+export function requireCompleteContext(action: PolicyAction, truncated: boolean): PolicyAction {
+  return truncated && action === "auto" ? "review" : action;
+}
+
