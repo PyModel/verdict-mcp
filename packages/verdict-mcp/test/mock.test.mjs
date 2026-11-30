@@ -2387,3 +2387,36 @@ test("verdict_review reason codes and limiting rubrics cover each action path", 
   });
 });
 
+test("verdict_gate surfaces the review half's reason codes and limiting rubrics", async () => {
+  await withMock(() => ({
+    ...STRONG_REVIEW,
+    test_gap: { score: 0, confidence: 0.3 },
+    safe_to_apply: { noul: 0.95 },
+    claim_0: { choice: "verified", confidence: 0.9, probabilities: { verified: 0.9, contradicted: 0.05, unsupported: 0.05 } },
+  }), async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_gate", arguments: GATE_ARGS }));
+    assert.equal(body.action, "escalate");
+    assert.deepEqual(body.review.reason_codes, ["confidence_below_review"]);
+    assert.deepEqual(body.review.limiting_rubrics, ["test_gap"]);
+    assert.ok(body.reason_codes.includes("confidence_below_review"));
+    assert.ok(body.reason_codes.includes("review_escalated"));
+  });
+});
+
+test("limiting rubrics include favorability ties that differ by a float ulp", async () => {
+  // correctness 0.6 and test_gap 1.4 both map to favorability 0.3, but
+  // 1 - 1.4/2 computes 0.30000000000000004: the tie must still be reported.
+  await withMock(() => ({
+    correctness: { score: 0.6, confidence: 0.93 },
+    spec_match: { score: 2, confidence: 0.93 },
+    test_gap: { score: 1.4, confidence: 0.93 },
+    blast_radius: { score: 0, confidence: 0.93 },
+    safe_to_apply: { noul: 0.95 },
+  }), async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_review", arguments: { ...REVIEW_ARGS, composite_floor: 0.99 } }));
+    assert.equal(body.action, "review");
+    assert.deepEqual(body.reason_codes, ["composite_below_floor"]);
+    assert.deepEqual(body.limiting_rubrics, ["correctness", "test_gap"]);
+  });
+});
+
