@@ -1825,3 +1825,48 @@ tools.registerTool(
       contextTruncated ||
       (perFile ? perFile.some((file) => file.diff.length > MAX_REVIEW_DOC_CHARS) : diff!.length > MAX_REVIEW_DOC_CHARS);
 
+    const state = perFile
+      ? {
+          purpose: "Review each file's diff against the part of the request that file is responsible for; tests is reported test output.",
+          request: truncate(request, MAX_REVIEW_DOC_CHARS),
+          files: perFile.map((file) => ({ path: file.path, diff: truncate(file.diff, MAX_REVIEW_DOC_CHARS) })),
+          tests: tests ? truncate(tests, MAX_REVIEW_DOC_CHARS) : null,
+        }
+      : {
+          purpose: "Review the proposed diff against the request; tests is reported test output.",
+          request: truncate(request, MAX_REVIEW_DOC_CHARS),
+          diff: truncate(diff!, MAX_REVIEW_DOC_CHARS),
+          tests: tests ? truncate(tests, MAX_REVIEW_DOC_CHARS) : null,
+        };
+
+    const questions: Record<string, unknown> = {};
+    if (perFile) {
+      perFile.forEach((_file, i) =>
+        Object.assign(questions, reviewQuestions("", fileScope(i), `file_${i}_`, fileSpecMatchScope)),
+      );
+    } else {
+      Object.assign(questions, reviewQuestions());
+    }
+    const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal);
+
+    if (perFile) {
+      const fileResults = perFile.map((file, i) => ({
+        path: file.path,
+        ...projectReviewHalf(
+          fileAnswers(answers, i),
+          { autoAccept, reviewAt, compositeFloor },
+          contextTruncated || file.diff.length > MAX_REVIEW_DOC_CHARS,
+        ),
+      }));
+      return text({
+        tool: "verdict_review",
+        model,
+        provider,
+        truncated,
+        mode: "per-file",
+        ...composePerFileReview(fileResults),
+        files: fileResults,
+        usage,
+      });
+    }
+
