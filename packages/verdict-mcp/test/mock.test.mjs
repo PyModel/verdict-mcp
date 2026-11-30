@@ -2315,3 +2315,37 @@ test("a present but malformed or contradictory score distribution invalidates", 
   }
 });
 
+test("verdict_review reason codes and limiting rubrics cover each action path", async () => {
+  // unknown_confidence: a null-confidence rubric limits.
+  await withMock(() => ({
+    ...STRONG_REVIEW,
+    test_gap: { score: 0, confidence: null },
+    safe_to_apply: { noul: 0.95 },
+  }), async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_review", arguments: REVIEW_ARGS }));
+    assert.equal(body.action, "escalate");
+    assert.deepEqual(body.reason_codes, ["unknown_confidence"]);
+    assert.deepEqual(body.limiting_rubrics, ["test_gap"]);
+  });
+
+  // confidence_below_review with a two-way tie at the minimum confidence.
+  await withMock(() => ({
+    ...STRONG_REVIEW,
+    test_gap: { score: 0, confidence: 0.3 },
+    blast_radius: { score: 0, confidence: 0.3 },
+    safe_to_apply: { noul: 0.95 },
+  }), async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_review", arguments: REVIEW_ARGS }));
+    assert.equal(body.action, "escalate");
+    assert.deepEqual(body.reason_codes, ["confidence_below_review"]);
+    assert.deepEqual(body.limiting_rubrics, ["test_gap", "blast_radius"]);
+  });
+
+  // safe_to_apply below review_at escalates on its own.
+  await withMock(() => ({ ...STRONG_REVIEW, safe_to_apply: { noul: 0.2 } }), async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_review", arguments: REVIEW_ARGS }));
+    assert.equal(body.action, "escalate");
+    assert.ok(body.reason_codes.includes("safe_to_apply_below_review"));
+    assert.deepEqual(body.limiting_rubrics, []);
+  });
+
