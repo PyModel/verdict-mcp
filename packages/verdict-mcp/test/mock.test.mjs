@@ -2420,3 +2420,31 @@ test("limiting rubrics include favorability ties that differ by a float ulp", as
   });
 });
 
+test("verdict_review reports safe_to_apply_below_auto_accept on the review path", async () => {
+  // Confidences and composite clear auto_accept; safe_to_apply clears
+  // review_at but not auto_accept: review, not escalate, with its own code.
+  await withMock(() => ({ ...STRONG_REVIEW, safe_to_apply: { noul: 0.6 } }), async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_review", arguments: REVIEW_ARGS }));
+    assert.equal(body.action, "review");
+    assert.deepEqual(body.reason_codes, ["safe_to_apply_below_auto_accept"]);
+    assert.deepEqual(body.limiting_rubrics, []);
+  });
+});
+
+// Controlled answers test composition, not the private replay accuracy reported in #53.
+const contradicts = { choice: "contradicts", confidence: 0.95, probabilities: { supports: 0.02, contradicts: 0.95, says_nothing: 0.03 } };
+
+test("verdict_verify asks whether the evidence reports on the claim's own subject", async () => {
+  await withMock((request) => {
+    const q = request.questions.subject_claim0;
+    assert.ok(q, "subject question present");
+    assert.deepEqual(q.criteria, SUBJECT_CRITERIA);
+    return { relation_claim0: contradicts, subject_claim0: { noul: 0.9 } };
+  }, async (client) => {
+    const r = payload(await client.callTool({ name: "verdict_verify", arguments: VERIFY_ARGS })).results[0];
+    assert.equal(r.verdict, "contradicted");
+    assert.equal(r.same_subject, 0.9);
+    assert.equal(r.action, "auto");
+  });
+});
+
