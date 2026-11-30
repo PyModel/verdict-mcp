@@ -59,3 +59,36 @@ test("buildDecision frames the tool call as untrusted facts under the policy", (
   assert.match(args.evidence, /cwd: \/repo/);
 });
 
+test("mapDecision denies only confident blocks and never fabricates", () => {
+  const rec = (selected, probabilities, extra = {}) => ({ tool: "verdict_decide", recommendation: { selected, escaped: false, confidence: 0.9, probabilities, ...extra } });
+  const policy = "No force pushes. More detail follows.";
+  const denied = mapDecision(rec("block", { proceed: 0.05, block: 0.91, ask_user: 0.02, investigate: 0.01, none: 0.01 }), { policy });
+  assert.equal(denied.permissionDecision, "deny");
+  assert.match(denied.permissionDecisionReason, /block probability 0\.91/);
+  assert.match(denied.permissionDecisionReason, /Policy: No force pushes\./);
+  // Below the threshold, no verdict: the harness permission flow applies.
+  assert.equal(mapDecision(rec("block", { proceed: 0.2, block: 0.7, ask_user: 0.04, investigate: 0.03, none: 0.03 }), { policy }), null);
+  // Proceed never overrides the harness permission flow.
+  const proceed = rec("proceed", { proceed: 0.95, block: 0.02, ask_user: 0.01, investigate: 0.01, none: 0.01 });
+  assert.equal(mapDecision(proceed, { policy }), null);
+  assert.equal(mapDecision(proceed, { policy, allowThreshold: 0.85 }), null);
+  // ask_user needs --ask; escapes and invalid responses never decide.
+  const askUser = rec("ask_user", { proceed: 0.2, block: 0.1, ask_user: 0.6, investigate: 0.05, none: 0.05 }, { escaped: true });
+  assert.equal(mapDecision(askUser, { policy }), null);
+  assert.equal(mapDecision(askUser, { policy, askEnabled: true }).permissionDecision, "ask");
+  assert.equal(mapDecision(rec("investigate", {}, { escaped: true }), { policy }), null);
+  assert.equal(mapDecision(rec(null, null, { escaped: null, probabilities: null, status: "invalid_response" }), { policy }), null);
+  assert.equal(mapDecision({ tool: "verdict_classify" }, { policy }), null);
+  assert.equal(mapDecision(null, { policy }), null);
+  // A missing probabilities object cannot prove a block.
+  assert.equal(mapDecision(rec("block", undefined), { policy }), null);
+  // Custom block thresholds are honored.
+  assert.equal(mapDecision(rec("block", { proceed: 0.2, block: 0.7, ask_user: 0.04, investigate: 0.03, none: 0.03 }), { policy, blockThreshold: 0.6 }).permissionDecision, "deny");
+});
+
+test("harnessOutput wraps the verdict in the PreToolUse protocol", () => {
+  assert.deepEqual(harnessOutput({ permissionDecision: "deny", permissionDecisionReason: "r" }), {
+    hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "r" },
+  });
+});
+
