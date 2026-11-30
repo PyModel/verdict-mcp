@@ -58,3 +58,34 @@ export function createVercelDriver(evaluateRequest: Evaluation = evaluate): Buil
           const usage = result.usage;
           if (usage !== undefined && (typeof usage !== "object" || usage === null || Array.isArray(usage))) {
             throw new Error("Vercel AI Gateway invalid usage (response omitted)");
+          }
+          return {
+            answers: adaptVercelAnswers(result.answers, result.providerMetadata),
+            usage: {
+              input_tokens: usage && Object.hasOwn(usage, "inputTokens") ? usage.inputTokens as number : 0,
+              output_tokens: usage && Object.hasOwn(usage, "outputTokens") ? usage.outputTokens as number : 0,
+            },
+            model: effective,
+          };
+        },
+      };
+    },
+  };
+}
+
+export function adaptVercelAnswers(answers: unknown, metadata: unknown): unknown {
+  if (!answers || typeof answers !== "object" || Array.isArray(answers)) return answers;
+  const confidence = (metadata as any)?.typesafe?.confidence ?? {};
+  const adapted: [string, unknown][] = [];
+  for (const [id, answer] of Object.entries(answers)) {
+    const value = answer as any;
+    const answerConfidence = Object.hasOwn(confidence, id) ? confidence[id] : null;
+    if (value?.type === "boolean") adapted.push([id, { type: "noul", noul: value.probability }]);
+    else if (value?.type === "choice") adapted.push([id, { type: "choice", choice: value.choice, probabilities: value.probabilities, confidence: answerConfidence ?? null }]);
+    else if (value?.type === "score") adapted.push([id, { type: "score", score: value.score, probabilities: value.probabilities, confidence: answerConfidence ?? null }]);
+    else adapted.push([id, answer]);
+  }
+  return Object.fromEntries(adapted);
+}
+
+export const vercel = createVercelDriver();
