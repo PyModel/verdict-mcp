@@ -423,3 +423,34 @@ tools.registerTool(
   async ({ propositions, context: rawContext, auto_accept }, ctx) => {
     const autoAccept = auto_accept ?? 0.85;
 
+    const contextItems =
+      typeof rawContext === "string"
+        ? [{ id: "context", text: rawContext }]
+        : Array.isArray(rawContext)
+          ? rawContext
+          : rawContext
+            ? [rawContext]
+            : [];
+    const { items } = ensureUniqueIds(propositions.map((text) => ({ text })), "proposition");
+    const totalChars =
+      items.reduce((n, p) => n + p.text.length, 0) + contextItems.reduce((n, c) => n + c.text.length, 0);
+    if (totalChars > MAX_NOUL_TOTAL_CHARS) {
+      throw new Error(
+        `Batch too large: ${totalChars} proposition and context characters exceeds the ${MAX_NOUL_TOTAL_CHARS} character budget. Split the batch.`,
+      );
+    }
+
+    // One Noul per proposition. The framing is about the proposition itself,
+    // so a low probability means likely-not-true, not merely unevidenced;
+    // evidence-relation judgments (including silence) belong to verdict_verify.
+    const questions: Record<string, unknown> = {};
+    for (const p of items) {
+      questions[`p_${p.id}`] = noul(`proposition \`${p.id}\`: ${p.text}`, {
+        true: "The proposition is likely true, given the supplied context (when present) and general knowledge",
+        false: "The proposition is likely not true",
+      });
+    }
+
+    const state = { propositions: items, context: contextItems.length ? contextItems : null };
+    const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal);
+
