@@ -349,3 +349,50 @@ export function requireCompleteContext(action: PolicyAction, truncated: boolean)
   return truncated && action === "auto" ? "review" : action;
 }
 
+/** Weighted 0..1 composite from 0..2 rubric scores, inverting test gap and blast radius. */
+export function reviewComposite(scores: {
+  correctness: number;
+  specMatch: number;
+  testGap: number;
+  blastRadius: number;
+}): number {
+  const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+  const clamp02 = (v: number) => Math.min(2, Math.max(0, v));
+  const correctness = clamp01(clamp02(scores.correctness) / 2);
+  const specMatch = clamp01(clamp02(scores.specMatch) / 2);
+  const tests = clamp01(1 - clamp02(scores.testGap) / 2);
+  const blast = clamp01(1 - clamp02(scores.blastRadius) / 2);
+  return (
+    REVIEW_WEIGHTS.correctness * correctness +
+    REVIEW_WEIGHTS.spec_match * specMatch +
+    REVIEW_WEIGHTS.test_gap * tests +
+    REVIEW_WEIGHTS.blast_radius * blast
+  );
+}
+
+/**
+ * Patch-review action. Escalates when score confidence or safe_to_apply is
+ * unknown or below review_at; auto only when safe_to_apply and min confidence
+ * reach auto_accept and the composite clears composite_floor; otherwise review.
+ * Unknown confidence is escalate, never a value that can satisfy a threshold.
+ */
+export function reviewAction(input: {
+  composite: number;
+  safeToApply: number;
+  minConfidence: number | null;
+  autoAccept: number;
+  reviewAt: number;
+  compositeFloor: number;
+}): PolicyAction {
+  if (input.minConfidence === null || input.minConfidence < input.reviewAt || input.safeToApply < input.reviewAt)
+    return "escalate";
+  if (
+    input.safeToApply >= input.autoAccept &&
+    input.composite >= input.compositeFloor &&
+    input.minConfidence >= input.autoAccept
+  ) {
+    return "auto";
+  }
+  return "review";
+}
+
