@@ -28,3 +28,48 @@ async function startHttp(env) {
   return { url, stop: async () => { child.kill("SIGTERM"); await once(child, "exit"); } };
 }
 
+async function listTools(url, versionNegotiation) {
+  const client = new Client({ name: "http-test", version: "1.0.0" }, versionNegotiation ? { versionNegotiation } : {});
+  await client.connect(
+    new StreamableHTTPClientTransport(url, { requestInit: { headers: { Authorization: `Bearer ${TOKEN}` } } }),
+  );
+  try {
+    return { era: client.getProtocolEra(), names: (await client.listTools()).tools.map((t) => t.name) };
+  } finally {
+    await client.close();
+  }
+}
+
+test("--http refuses a non-loopback bind without VERDICT_MCP_AUTH_TOKEN", async () => {
+  const child = spawn(process.execPath, [serverPath, "--http"], {
+    env: { PATH: process.env.PATH, JEV_API_BASE_URL: "http://127.0.0.1:1", HOST: "0.0.0.0", PORT: "0" },
+    stdio: "ignore",
+  });
+  const [code] = await once(child, "exit");
+  assert.notEqual(code, 0);
+});
+
+test("--http serves 2025-era and 2026-07-28 clients statelessly behind a bearer token", async () => {
+  const { url, stop } = await startHttp({ VERDICT_MCP_AUTH_TOKEN: TOKEN });
+  try {
+    assert.equal((await fetch(new URL("/health", url))).status, 200);
+    const denied = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    assert.equal(denied.status, 401);
+
+    const legacy = await listTools(url);
+    assert.equal(legacy.era, "legacy");
+    assert.equal(legacy.names.length, 12);
+    assert.ok(legacy.names.includes("verdict_verify"));
+
+    const modern = await listTools(url, { mode: { pin: "2026-07-28" } });
+    assert.equal(modern.era, "modern");
+    assert.deepEqual(modern.names, legacy.names);
+  } finally {
+    await stop();
+  }
+});
+
