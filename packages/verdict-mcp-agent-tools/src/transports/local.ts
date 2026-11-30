@@ -163,3 +163,36 @@ function assertEndpoint(env: Record<string, string | undefined>): string {
   return raw;
 }
 
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export const local: BuiltinDriver = {
+  name: "local",
+  isConfigured: (env) => Boolean(env.JEV_API_BASE_URL?.trim()),
+  assertConfigured(env) {
+    assertEndpoint(env);
+  },
+  create(env) {
+    const url = assertEndpoint(env);
+    const key = env.JEV_API_KEY;
+    const timeoutMs = positiveInt(env.VERDICT_MCP_REQUEST_TIMEOUT_MS, 60_000);
+    const maxAttempts = Math.min(6, Math.max(1, positiveInt(env.VERDICT_MCP_MAX_ATTEMPTS, 3)));
+    return {
+      name: "local",
+      async ask({ state, questions, model, signal }) {
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (key) headers.Authorization = `Bearer ${key}`;
+        const deadline = deadlineSignal(signal, timeoutMs);
+        try {
+          const response = await fetchWithResilience(url, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ model, state, questions }),
+          }, deadline, timeoutMs, maxAttempts);
+          const bodyText = await readBodyBounded(response, deadline, timeoutMs);
+          if (!response.ok) {
+            throw Object.assign(new Error(`Jev endpoint ${response.status}`), { status: response.status });
+          }
+          let body: unknown;
+          try {
