@@ -1226,3 +1226,49 @@ tools.registerTool(
       const confidence =
         typeof rawConfidence === "number" && Number.isFinite(rawConfidence) && rawConfidence >= 0 && rawConfidence <= 1
           ? rawConfidence
+          : null;
+      if (answer.choice === "none_of_them") {
+        // The negative answer is gated like a positive one, and an incomplete
+        // universe makes even a confident "none of them" provisional.
+        if (incomplete) {
+          return { id: f.id, value: null, status: "review" as const, reason: "candidate_limit" as const, confidence, top_probability: topProbability, margin, candidates_considered: f.candidates.length, ...flags };
+        }
+        return classificationDecision(topProbability, margin, autoAccept, minMargin) === "auto"
+          ? { id: f.id, value: null, status: "not_found" as const, reason: "none_matched" as const, confidence, top_probability: topProbability, margin, candidates_considered: f.candidates.length, ...flags }
+          : { id: f.id, value: null, status: "review" as const, reason: "none_matched_ambiguous" as const, confidence, top_probability: topProbability, margin, candidates_considered: f.candidates.length, ...flags };
+      }
+      // The best value may be among the unsent matches; a truncated universe
+      // can never be auto.
+      const decision = incomplete ? ("review" as const) : classificationDecision(topProbability, margin, autoAccept, minMargin);
+      return {
+        id: f.id,
+        value: f.candidates[Number(answer.choice.slice(1))],
+        status: decision,
+        reason: incomplete ? ("candidate_limit" as const) : null,
+        confidence,
+        top_probability: topProbability,
+        margin,
+        candidates_considered: f.candidates.length,
+        ...flags,
+      };
+    });
+
+    return text({
+      tool: "verdict_extract",
+      model: model,
+      provider,
+      summary: {
+        fields: results.length,
+        extracted: results.filter((r) => r.value !== null).length,
+        auto: results.filter((r) => r.status === "auto").length,
+        review: results.filter((r) => r.status === "review").length,
+        not_found: results.filter((r) => r.status === "not_found").length,
+        invalid: results.filter((r) => r.status === "invalid_pattern" || r.status === "invalid_response").length,
+      },
+      thresholds: { auto_accept: autoAccept, minimum_margin: minMargin },
+      results,
+      usage,
+    });
+  },
+);
+
