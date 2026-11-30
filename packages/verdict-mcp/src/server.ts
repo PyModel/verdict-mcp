@@ -887,3 +887,41 @@ tools.registerTool(
   },
 );
 
+// ─────────────────────────────────────────────────────────────────────────────
+// verdict_rerank
+// ─────────────────────────────────────────────────────────────────────────────
+tools.registerTool(
+  "verdict_rerank",
+  {
+    title: "Score every candidate's relevance and return them sorted",
+    description:
+      "Rerank candidates against a query with Jev: one independent relevance probability per candidate, " +
+      "all in a single request, then sorted by score. Unlike verdict_find (which picks one best answer), rerank scores " +
+      "every candidate so the full ordering survives. On the CLERC benchmark this pattern " +
+      "lifted top-1 from 5% to 18% and top-10 from 38% to 62%. " +
+      `Use for retrieval ordering, dedup triage, or feed ranking across up to ${MAX_RERANK_CANDIDATES} candidates.`,
+    inputSchema: strictShape({
+      query: z.string().min(1).max(2000).describe("What relevance is measured against, in natural language."),
+      candidates: candidatesSchema,
+      top_k: z.number().int().min(1).max(250).optional().describe("How many ranked candidates to return. Default: all."),
+    }),
+  },
+  async ({ query, candidates: rawCandidates, top_k }, ctx) => {
+    const topK = top_k ?? null;
+
+    // Caller IDs are preserved verbatim; opaque wire keys (classify pattern).
+    // Duplicate supplied IDs are rejected rather than silently renamed, and
+    // generated fallbacks avoid every supplied or already-used ID so an
+    // omitted id can never collide with an explicit one.
+    const suppliedIds = new Set<string>();
+    for (const c of rawCandidates) {
+      if (c.id != null) {
+        if (suppliedIds.has(c.id)) throw new Error(`Duplicate candidate id: ${c.id}`);
+        suppliedIds.add(c.id);
+      }
+    }
+    const usedIds = new Set(suppliedIds);
+    const candidates = rawCandidates.map((c, i) => {
+      let external: string;
+      if (c.id != null) {
+        external = c.id;
