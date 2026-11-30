@@ -80,3 +80,39 @@ async function withMock(answers, fn, extraEnv = {}, response = {}) {
   }
 }
 
+const localEnv = (port, overrides = {}) => ({
+  JEV_API_KEY: "local-test-key",
+  JEV_API_BASE_URL: `http://127.0.0.1:${port}/v1/systemone`,
+  ...overrides,
+});
+
+test("local endpoint sends the standard request to the configured endpoint", async () => {
+  await withMock(
+    (request) => ({ relation_claim0: pick("supports", Object.keys(request.questions.relation_claim0.criteria)) }),
+    async (client, requests) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      const body = payload(result);
+      assert.equal(body.tool, "verdict_verify");
+      assert.equal(body.provider, "local");
+      assert.equal(requests.length, 1);
+      assert.equal(requests[0].method, "POST");
+      assert.equal(requests[0].path, "/v1/systemone");
+      assert.equal(requests[0].headers.authorization, "Bearer local-test-key");
+      assert.match(requests[0].headers["content-type"], /^application\/json/);
+      assert.equal(requests[0].body.model, "local-model");
+      assert.deepEqual(requests[0].body.state.claims, [{ text: "The patch is ready", id: "claim0" }]);
+      assert.deepEqual(requests[0].body.state.evidence, [{ id: "evidence", text: "The tests pass" }]);
+      assert.deepEqual(requests[0].body.questions.relation_claim0.criteria, {
+        supports: "The evidence states the claim or directly implies that it is true",
+        contradicts: "The evidence states the opposite of the claim or implies that it is false",
+        says_nothing: "The evidence does not address what the claim asserts, either way",
+      });
+    },
+    (port) => localEnv(port, { VERDICT_MCP_MODEL: "local-model" }),
+    { model: "local-model" },
+  );
+});
+
