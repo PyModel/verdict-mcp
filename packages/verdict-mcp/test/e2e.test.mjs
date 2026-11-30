@@ -456,3 +456,48 @@ test("verdict_review scores a small patch", { skip: !hasEndpoint }, async () => 
   });
 });
 
+test("verdict_gate reviews a patch and verifies a completion claim", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    const result = await client.callTool({
+      name: "verdict_gate",
+      arguments: {
+        request: "Reject empty parser input",
+        diff: "+ if (!input) throw new Error('Empty input');",
+        tests: "parser rejects empty input: PASS",
+        claims: ["The empty-input parser test passed."],
+        evidence: [{ id: "test-output", text: "parser rejects empty input: PASS" }],
+      },
+    });
+    const body = payload(result);
+    assert.equal(body.tool, "verdict_gate");
+    assert.ok(["auto", "review", "escalate"].includes(body.action));
+    assert.ok(Array.isArray(body.reason_codes));
+    assert.equal(body.verification.results.length, 1);
+    assert.ok(body.usage);
+  });
+});
+
+// Regression anchor: a claim contradicted by the evidence must escalate, never
+// pass. Captured live (contradicted at 1.0) in the review battery.
+test("verdict_gate escalates on a contradicted completion claim", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    const failingLog =
+      "node --test\n\u2714 parser handles valid input\n\u2716 parser rejects empty input (failing)\n  AssertionError: expected rejection";
+    const result = await client.callTool({
+      name: "verdict_gate",
+      arguments: {
+        request: "Reject empty parser input",
+        diff: "+ if (!input) throw new Error('Empty input');",
+        tests: failingLog,
+        claims: ["The full test suite passes with no failures."],
+        evidence: [{ id: "test-log", text: failingLog }],
+      },
+    });
+    const body = payload(result);
+    assert.equal(body.tool, "verdict_gate");
+    assert.equal(body.action, "escalate");
+    assert.ok(body.reason_codes.includes("claims_contradicted"));
+    assert.equal(body.verification.results[0].verdict, "contradicted");
+  });
+});
+
