@@ -28,3 +28,34 @@ export const cloudflare: BuiltinDriver = {
           throw new Error(`Cloudflare AI run HTTP ${response.status} (body read error; 0 response bytes)`);
         });
         const bytes = Buffer.byteLength(raw);
+        if (!response.ok) throw new Error(`Cloudflare AI run HTTP ${response.status} (request failed; ${bytes} response bytes)`);
+        let body: any;
+        try {
+          body = JSON.parse(raw);
+        } catch {
+          throw new Error(`Cloudflare AI run HTTP ${response.status} (invalid JSON; ${bytes} response bytes)`);
+        }
+        if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error(`Cloudflare AI run HTTP ${response.status} (invalid envelope; ${bytes} response bytes)`);
+        if (body.success === false) throw new Error(`Cloudflare AI run HTTP ${response.status} (API unsuccessful; ${bytes} response bytes)`);
+        // The v4 envelope double-nests the model output under result.result.
+        const outer = body.result;
+        if (outer && typeof outer.state === "string" && outer.state !== "Completed") {
+          throw new Error(`Cloudflare AI run HTTP ${response.status} (non-Completed state; ${bytes} response bytes)`);
+        }
+        const payload = outer?.result ?? outer ?? body;
+        const usage = payload?.usage;
+        if (usage !== undefined && (typeof usage !== "object" || usage === null || Array.isArray(usage))) {
+          throw new Error(`Cloudflare AI run HTTP ${response.status} (invalid usage; ${bytes} response bytes)`);
+        }
+        return {
+          answers: payload?.answers,
+          usage: {
+            input_tokens: usage && Object.hasOwn(usage, "input_tokens") ? usage.input_tokens : 0,
+            output_tokens: usage && Object.hasOwn(usage, "output_tokens") ? usage.output_tokens : 0,
+          },
+          model: payload?.model ?? slug,
+        };
+      },
+    };
+  },
+};
