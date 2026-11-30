@@ -1188,3 +1188,41 @@ tools.registerTool(
     const { answers, usage, provider, model } =
       stateFields.length > 0 ? await askJev({ purpose: purpose ?? null, document: doc, fields: stateFields }, questions, ctx.mcpReq.signal) : { answers: {} as Record<string, any>, usage: null, provider: "none" as const, model: MODEL };
 
+    const results = fields.map((f) => {
+      const flags = { candidates_truncated: f.truncated, matches_skipped_too_long: f.tooLong };
+      // An incomplete candidate universe (capped or overlong-skipped matches)
+      // poisons every outcome, including none_of_them: the right value may be
+      // among the matches we did not send, so nothing can be auto or a
+      // definite not_found.
+      const incomplete = f.truncated || f.tooLong > 0;
+      if (f.error) {
+        return { id: f.id, value: null, status: "invalid_pattern" as const, reason: f.error, candidates_considered: 0, ...flags };
+      }
+      if (f.candidates.length === 0) {
+        return f.tooLong > 0
+          ? { id: f.id, value: null, status: "review" as const, reason: "matches_too_long" as const, candidates_considered: 0, ...flags }
+          : { id: f.id, value: null, status: "not_found" as const, reason: "no_regex_matches" as const, candidates_considered: 0, ...flags };
+      }
+      const answer = answers[f.key];
+      const probabilities: Record<string, number> = answer?.probabilities ?? {};
+      const keys = Object.keys(probabilities);
+      const values = Object.values(probabilities);
+      const expectedKeys = new Set([...f.candidates.map((_, j) => `c${j}`), "none_of_them"]);
+      const valid =
+        answer &&
+        typeof answer.choice === "string" &&
+        expectedKeys.has(answer.choice) &&
+        keys.length === expectedKeys.size &&
+        keys.every((k) => expectedKeys.has(k)) &&
+        values.every((p) => Number.isFinite(p) && p >= 0 && p <= 1) &&
+        Math.abs(values.reduce((x, y) => x + y, 0) - 1) <= PROBABILITY_SUM_TOLERANCE &&
+        probabilities[answer.choice] >= Math.max(...values) - 1e-9;
+      if (!valid) {
+        return { id: f.id, value: null, status: "invalid_response" as const, reason: null, candidates_considered: f.candidates.length, ...flags };
+      }
+      const margin = marginOf(probabilities);
+      const topProbability = probabilities[answer.choice] ?? 0;
+      const rawConfidence = answer.confidence;
+      const confidence =
+        typeof rawConfidence === "number" && Number.isFinite(rawConfidence) && rawConfidence >= 0 && rawConfidence <= 1
+          ? rawConfidence
