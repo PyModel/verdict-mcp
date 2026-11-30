@@ -5,7 +5,7 @@ Verdict-mcp publishes two packages from one workspace:
 | Package | Current version |
 | --- | --- |
 | `@pymodel/verdict-mcp-agent-tools` | 0.1.0 |
-| `@pymodel/verdict-mcp` | 0.1.0 |
+| `@pymodel/verdict-mcp` | 0.2.0 |
 
 The unscoped npm name `verdict-mcp` belongs to an unrelated project, so everything is
 published under the `@pymodel` scope.
