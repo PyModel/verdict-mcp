@@ -92,3 +92,46 @@ test("harnessOutput wraps the verdict in the PreToolUse protocol", () => {
   });
 });
 
+const decideResponse = (selected) => ({
+  content: [{ type: "text", text: JSON.stringify({
+    tool: "verdict_decide", model: "mock-only",
+    recommendation: { selected, escaped: selected === "investigate", confidence: 0.9, probabilities: {
+      proceed: selected === "proceed" ? 0.95 : 0.05, block: selected === "block" ? 0.95 : 0.05,
+      ask_user: 0, investigate: selected === "investigate" ? 0.95 : 0, none: 0,
+    } },
+  }) }],
+});
+
+test("judge builds one verdict_decide call and maps its verdict", async () => {
+  const calls = [];
+  const decision = await judge(async ({ arguments: args }) => {
+    calls.push(args);
+    return decideResponse("block");
+  }, parseHookPayload(SAMPLE), { policy: "No force pushes." });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].candidates.length, 2);
+  assert.equal(decision.permissionDecision, "deny");
+  assert.equal(await judge(async () => decideResponse("proceed"), parseHookPayload(SAMPLE), { policy: "p" }), null);
+  await assert.rejects(judge(async () => ({ isError: true }), parseHookPayload(SAMPLE), { policy: "p" }), /tool error/);
+  await assert.rejects(judge(async () => ({ content: [] }), parseHookPayload(SAMPLE), { policy: "p" }), /no text payload/);
+});
+
+// Async on purpose: a synchronous spawn would block this process's event
+// loop and freeze the mock Jev server the child is talking to.
+function runHook(args, { input, env = {}, keepStdinOpen = false } = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, ["examples/hook-gate.mjs", ...args], {
+      cwd: new URL("../", import.meta.url), env,
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => (stdout += chunk));
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    child.on("error", (error) => resolve({ code: 1, stdout, stderr: stderr + String(error) }));
+    child.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
+    child.stdin.on("error", () => {});
+    if (keepStdinOpen) child.stdin.write(input);
+    else child.stdin.end(input);
+  });
+}
+
