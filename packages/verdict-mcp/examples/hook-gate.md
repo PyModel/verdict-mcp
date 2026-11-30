@@ -67,3 +67,37 @@ for subprocess termination. On timeout the gate defers. Raw stdin is capped
 at 32 KiB and complete evidence (including tool name and cwd) at 6,000
 characters; oversized inputs defer without judging a truncated action.
 
+The deny reason is shown to the model as feedback, so it names the measured
+probability, the threshold, and the first line of the policy, and asks for a
+compliant alternative. The MCP client forwards the Jev settings it needs
+(endpoint, optional key, provider, model), plus the SDK's standard safe
+environment. It does not forward arbitrary hook environment variables.
+
+## Claude Code
+
+`.claude/settings.json` in the project (or `~/.claude/settings.json`):
+
+```jsonc
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node /path/to/verdict-mcp/packages/verdict-mcp/examples/hook-gate.mjs --policy-file /path/to/policy.md",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Keep the harness `timeout` above `--timeout-ms` so the gate defers first and
+the harness never kills a hook that was about to defer anyway. `deny` reasons
+reach the model; optional `ask` reasons are shown to the user. Leave at least
+three seconds of cleanup margin beyond `--timeout-ms`.
+
