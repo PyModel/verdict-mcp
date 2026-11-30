@@ -464,3 +464,45 @@ export interface RegexResult {
   error: string | null;
 }
 
+/**
+ * Run a regex in an isolated worker so hostile patterns cannot hang the server.
+ * An abort signal (the MCP request's cancellation) terminates the worker and
+ * settles immediately instead of burning CPU on a request nobody awaits.
+ */
+export function runRegex(
+  document: string,
+  pattern: string,
+  flags: string,
+  signal?: AbortSignal,
+): Promise<RegexResult> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const worker = new Worker(REGEX_WORKER_SOURCE, {
+      eval: true,
+      workerData: { document, pattern, flags, maxCandidates: MAX_EXTRACT_CANDIDATES, maxCandidateChars: MAX_EXTRACT_CANDIDATE_CHARS },
+    });
+    const finish = (value: RegexResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      void worker.terminate();
+      resolve(value);
+    };
+    const timer = setTimeout(
+      () =>
+        finish({
+          candidates: [],
+          truncated: false,
+          tooLong: 0,
+          error: `regex timed out after ${REGEX_TIMEOUT_MS}ms; simplify the pattern`,
+        }),
+      REGEX_TIMEOUT_MS,
+    );
+    const onAbort = () => finish({ candidates: [], truncated: false, tooLong: 0, error: "request aborted" });
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+    worker.on("message", (message) => finish({ error: null, ...message }));
+    worker.on("error", (error) => finish({ candidates: [], truncated: false, tooLong: 0, error: error.message }));
+  });
+}
