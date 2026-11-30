@@ -148,3 +148,53 @@ const evidenceSchema = z.union([
     .describe("Multiple evidence items; each claim is also matched to the item it rests on."),
 ]);
 
+const candidatesSchema = z
+  .array(
+    z.object({
+      id: z.string().optional().describe("Short identifier for this candidate (e.g. a file path, note name, or line id)."),
+      text: z.string().describe("The candidate's text."),
+    }).strict(),
+  )
+  .min(1)
+  .max(MAX_CANDIDATES)
+  .describe(`Candidates to search. Up to ${MAX_CANDIDATES} in one call; texts are truncated at ${MAX_CANDIDATE_CHARS} chars.`);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// verdict_verify
+// ─────────────────────────────────────────────────────────────────────────────
+tools.registerTool(
+  "verdict_verify",
+  {
+    title: "Verify claims against evidence",
+    description:
+      "Check each claim against provided evidence text with Jev. Returns per claim: " +
+      "verdict (verified | contradicted | unsupported), full probability distribution, confidence, " +
+      "and whether the verdict stands on its own (auto) or needs human review. " +
+      "Pass reports, PR descriptions, or agent briefs as claims " +
+      "and their cited sources, diffs, or documents as evidence.",
+    inputSchema: strictShape({
+      claims: z.array(z.string()).min(1).describe("Claims to verify, e.g. individual factual statements from a report."),
+      evidence: evidenceSchema,
+      auto_accept: z
+        .number()
+        .min(0)
+        .max(1)
+        .optional()
+        .describe("Verdicts at or above this confidence stand automatically; below it they are flagged 'review'. Default 0.8."),
+      subject_at: z.number().min(0).max(1).optional().describe(
+        `A contradiction stands only when same_subject reaches this probability. Default ${DEFAULT_SUBJECT_AT}.`,
+      ),
+    }),
+  },
+  async ({ claims, evidence: rawEvidence, auto_accept, subject_at }, ctx) => {
+    const autoAccept = auto_accept ?? 0.8;
+    const subjectAt = subject_at ?? DEFAULT_SUBJECT_AT;
+    const evidenceItems =
+      typeof rawEvidence === "string"
+        ? [{ id: "evidence", text: rawEvidence }]
+        : Array.isArray(rawEvidence)
+          ? rawEvidence
+          : [rawEvidence];
+    const { items: evidence } = ensureUniqueIds(evidenceItems, "evidence");
+    const { items: claimItems } = ensureUniqueIds(claims.map((text) => ({ text })), "claim");
+
