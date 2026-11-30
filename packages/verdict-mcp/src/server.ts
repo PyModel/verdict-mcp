@@ -1551,3 +1551,41 @@ function composePerFileReview(
   };
 }
 
+// Score questions always offer exactly three options (0, 1, 2).
+const SCORE_OPTION_KEYS = ["0", "1", "2"] as const;
+
+// Score contract: a finite 0..2 score, plus, when a distribution is present
+// at all, an exact three-key distribution over the option scores summing to
+// one whose expected value matches the reported score. A distribution the
+// provider did not report stays null (still valid); a malformed or
+// contradictory one invalidates the answer.
+function validateScoreAnswer(answer: unknown): {
+  score: number;
+  confidence: number | null;
+  probabilities: Record<string, number> | null;
+} | null {
+  const a = answer as { score?: unknown; confidence?: unknown; probabilities?: unknown } | null | undefined;
+  if (!a || typeof a.score !== "number" || !Number.isFinite(a.score) || a.score < 0 || a.score > 2) return null;
+  const confidence =
+    typeof a.confidence === "number" && Number.isFinite(a.confidence) && a.confidence >= 0 && a.confidence <= 1
+      ? a.confidence
+      : null;
+  if (a.probabilities == null) return { score: a.score, confidence, probabilities: null };
+  if (!isRecord(a.probabilities)) return null;
+  const probabilities = a.probabilities as Record<string, number>;
+  const keys = Object.keys(probabilities);
+  const values = Object.values(probabilities);
+  const expected = new Set<string>(SCORE_OPTION_KEYS);
+  if (
+    keys.length !== expected.size ||
+    !keys.every((key) => expected.has(key)) ||
+    !values.every((p) => typeof p === "number" && Number.isFinite(p) && p >= 0 && p <= 1) ||
+    Math.abs(values.reduce((x, y) => x + y, 0) - 1) > PROBABILITY_SUM_TOLERANCE
+  ) {
+    return null;
+  }
+  const mean = SCORE_OPTION_KEYS.reduce((sum, key) => sum + Number(key) * probabilities[key], 0);
+  if (Math.abs(mean - a.score) > SCORE_MEAN_TOLERANCE) return null;
+  return { score: a.score, confidence, probabilities };
+}
+
