@@ -1,0 +1,62 @@
+{
+  "name": "@pymodel/verdict-mcp-agent-tools",
+  "version": "0.1.0",
+  "description": "Transport layer and question builders for Verdict-mcp: local Jev endpoint first, with fail-closed reply validation.",
+  "type": "module",
+  "license": "MIT",
+  "author": {
+    "name": "PyModel LLC",
+    "email": "hello@pymodel.com",
+    "url": "https://pymodel.com"
+  },
+  "homepage": "https://github.com/PyModel/verdict-mcp#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PyModel/verdict-mcp.git",
+    "directory": "packages/verdict-mcp-agent-tools"
+  },
+  "bugs": {
+    "url": "https://github.com/PyModel/verdict-mcp/issues"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc",
+    "typecheck": "tsc --noEmit",
+    "prepack": "npm run build",
+    "pretest": "npm run build",
+    "test": "node --test test/*.test.mjs",
+    "pretest:live": "npm run build",
+    "test:live": "node --test test/live.test.mjs"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "jev",
+    "transport",
+    "typescript",
+    "llm"
+  ],
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^7.0.2"
+  }
+}
