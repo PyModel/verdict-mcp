@@ -35,3 +35,48 @@ async function withMock(answers, fn, extraEnv = {}, response = {}) {
       if (hang) return; // never respond
       const status = typeof response.status === "function" ? response.status(count) : (response.status ?? 200);
       const reset = typeof response.reset === "function" ? response.reset(count) : response.reset;
+      if (reset) {
+        res.destroy(); // ambiguous connection failure mid-response
+        return;
+      }
+      const stall = typeof response.stall === "function" ? response.stall(count) : response.stall;
+      if (stall) {
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.write('{"answers":'); // headers arrive, body never completes
+        return;
+      }
+      const mockBody = {
+        answers: typeof answers === "function" ? answers(JSON.parse(raw)) : answers,
+      };
+      if (response.usage !== null) mockBody.usage = response.usage ?? { input_tokens: 10, output_tokens: 10 };
+      if (response.model !== undefined) mockBody.model = response.model;
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(typeof response.raw === "string" ? response.raw : JSON.stringify(mockBody));
+    });
+  });
+  await new Promise((resolve, reject) => {
+    http.once("error", reject);
+    http.listen(0, "127.0.0.1", resolve);
+  });
+  const port = http.address().port;
+  const client = new Client({ name: "verdict-mcp-mock-e2e", version: "0.1.0" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [serverPath],
+    env: {
+      JEV_API_KEY: "test-key",
+      JEV_API_BASE_URL: `http://127.0.0.1:${port}/v1/systemone`,
+      ...(typeof extraEnv === "function" ? extraEnv(port) : extraEnv),
+    },
+  });
+  await client.connect(transport);
+  try {
+    return await fn(client, requests);
+  } finally {
+    await client.close();
+    http.close();
+    // Reap any connection left open by a hanging handler; test is over.
+    http.closeAllConnections();
+  }
+}
+
