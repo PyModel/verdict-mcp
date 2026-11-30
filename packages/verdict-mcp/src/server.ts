@@ -1731,3 +1731,43 @@ function projectReviewHalf(
   return { ...base, action, composite, reason_codes: reasonCodes, limiting_rubrics: limitingRubrics };
 }
 
+tools.registerTool(
+  "verdict_review",
+  {
+    title: "Review a proposed patch",
+    description:
+      "Score a proposed diff against the request with Jev before the task is called done. " +
+      "Returns 0..2 rubric scores for correctness, spec match, test gap, and blast radius (the last two lower the " +
+      "weighted composite), a safe_to_apply probability, and an auto | review | escalate action. Auto requires " +
+      "safe_to_apply and min score confidence at auto_accept and the composite at composite_floor; truncated or " +
+      "malformed input never returns auto. Does not apply the patch or run tests. " +
+      "For a multi-file change, pass files instead of diff: the rubric is asked once per file in the same request " +
+      "and the action composes in code (auto only when every file is auto). " +
+      "Use verdict_gate to also verify completion claims against evidence in the same call.",
+    inputSchema: strictShape({
+      request: z.string().min(1).describe("What the user asked for; this frames the review, it is not proof of anything."),
+      diff: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(`Proposed patch, file excerpt, or change summary (whole-change review). Truncated at ${MAX_REVIEW_DOC_CHARS} chars. Provide exactly one of diff or files.`),
+      files: z
+        .array(
+          z.object({ path: z.string().min(1).max(MAX_REVIEW_FILE_PATH_CHARS), diff: z.string().min(1) }).strict(),
+        )
+        .min(1)
+        .max(MAX_REVIEW_FILES)
+        .optional()
+        .describe(
+          `Per-file review: one { path, diff } per file. The rubric is asked once per file, all in one request; ` +
+            `the whole change is auto only when every file is auto, and the result names the limiting file and rubric. ` +
+            `Each file's spec_match question uses only its relevant part of the request; requirements handled by other files do not reduce its score. ` +
+            `Each diff is truncated at ${MAX_REVIEW_DOC_CHARS} chars; up to ${MAX_REVIEW_FILES} files, and request + ` +
+            `tests + all diffs together must stay within ${MAX_REVIEW_FILES_TOTAL_CHARS.toLocaleString("en-US")} chars. Provide exactly one of diff or files.`,
+        ),
+      tests: z.string().optional().describe("Reported test output, if any. Truncated at the same cap."),
+      auto_accept: z
+        .number()
+        .min(0)
+        .max(1)
+        .optional()
