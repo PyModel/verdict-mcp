@@ -198,3 +198,38 @@ tools.registerTool(
     const { items: evidence } = ensureUniqueIds(evidenceItems, "evidence");
     const { items: claimItems } = ensureUniqueIds(claims.map((text) => ({ text })), "claim");
 
+    // Keep the internal no-source option distinct from caller-provided evidence
+    // ids. A real evidence item named "none" must remain selectable and must be
+    // returned as supporting_evidence rather than being mistaken for the sentinel.
+    const evidenceIds = new Set(evidence.map((item) => item.id));
+    let noEvidenceKey = "none";
+    for (let suffix = 1; evidenceIds.has(noEvidenceKey); suffix++) {
+      noEvidenceKey = `none_${suffix}`;
+    }
+
+    const questions: Record<string, unknown> = {};
+    for (const [i, claim] of claimItems.entries()) {
+      questions[`relation_${claim.id}`] = choice(
+        `How does the evidence relate to claims[${i}]?` + ANTI_INJECTION,
+        {
+          supports: "The evidence states the claim or directly implies that it is true",
+          contradicts: "The evidence states the opposite of the claim or implies that it is false",
+          says_nothing: "The evidence does not address what the claim asserts, either way",
+        },
+      );
+      // Decompose relation and subject judgments, then compose in code.
+      // Caller text stays in state, never in question instructions.
+      questions[`subject_${claim.id}`] = noul(
+        `The evidence contains the result of the very check, run, file, or object that claims[${i}] is about.` + ANTI_INJECTION,
+        SUBJECT_CRITERIA,
+      );
+      if (evidence.length > 1) {
+        const criteria: Record<string, string | null> = Object.fromEntries(evidence.map((e) => [e.id, null]));
+        criteria[noEvidenceKey] = "No single evidence item contains the content the claim depends on";
+        questions[`source_${claim.id}`] = choice(
+          `Which evidence item does claims[${i}] rest on?` + ANTI_INJECTION,
+          criteria,
+        );
+      }
+    }
+
