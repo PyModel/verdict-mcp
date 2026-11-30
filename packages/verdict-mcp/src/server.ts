@@ -1997,3 +1997,32 @@ tools.registerTool(
       }
     }
 
+    // Per-file context mirrors verdict_review; the gate-wide flag additionally
+    // keeps claims/evidence truncation fail-closed for claim actions.
+    const contextTruncated =
+      request.length > MAX_REVIEW_DOC_CHARS || (tests?.length ?? 0) > MAX_REVIEW_DOC_CHARS;
+    const truncated =
+      contextTruncated ||
+      (perFile ? perFile.some((file) => file.diff.length > MAX_REVIEW_DOC_CHARS) : diff!.length > MAX_REVIEW_DOC_CHARS) ||
+      claims.some((claim) => claim.length > MAX_CLAIM_CHARS) ||
+      evidence.some((item) => item.text.length > MAX_REVIEW_DOC_CHARS);
+
+    const state = perFile
+      ? {
+          purpose:
+            "Review each file's diff against the part of the request that file is responsible for, then check each completion claim against the evidence only.",
+          request: truncate(request, MAX_REVIEW_DOC_CHARS),
+          files: perFile.map((file) => ({ path: file.path, diff: truncate(file.diff, MAX_REVIEW_DOC_CHARS) })),
+          tests: tests ? truncate(tests, MAX_REVIEW_DOC_CHARS) : null,
+          claims: claims.map((claim) => truncate(claim, MAX_CLAIM_CHARS)),
+          evidence: evidence.map((item) => ({ id: item.id, text: truncate(item.text, MAX_REVIEW_DOC_CHARS) })),
+        }
+      : {
+          purpose: "Review the proposed diff against the request, then check each completion claim against the evidence only.",
+          request: truncate(request, MAX_REVIEW_DOC_CHARS),
+          diff: truncate(diff!, MAX_REVIEW_DOC_CHARS),
+          tests: tests ? truncate(tests, MAX_REVIEW_DOC_CHARS) : null,
+          claims: claims.map((claim) => truncate(claim, MAX_CLAIM_CHARS)),
+          evidence: evidence.map((item) => ({ id: item.id, text: truncate(item.text, MAX_REVIEW_DOC_CHARS) })),
+        };
+
