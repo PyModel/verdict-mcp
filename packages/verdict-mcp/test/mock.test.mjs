@@ -1465,3 +1465,45 @@ test("verdict_review per-file mode rejects a combined budget overrun without a r
   });
 });
 
+test("verdict_review per-file mode counts request and tests toward the combined budget", async () => {
+  await withMock(() => ({}), async (client, requests) => {
+    // Diffs alone fit (120k < 200k); the shared context pushes it over.
+    const result = await client.callTool({
+      name: "verdict_review",
+      arguments: {
+        ...FILES_ARGS,
+        request: "context: " + "r".repeat(150_000),
+        tests: "t".repeat(10_000),
+        files: [
+          { path: "big/a.ts", diff: "+ " + "a".repeat(60_000) },
+          { path: "big/b.ts", diff: "+ " + "b".repeat(60_000) },
+        ],
+      },
+    });
+    assert.equal(result.isError, true);
+    assert.match(JSON.parse(result.content[0].text).error, /combined budget/);
+    assert.equal(requests.length, 0);
+  });
+});
+
+test("verdict_review per-file mode demotes only the truncated file, not its intact sibling", async () => {
+  await withMock(() => ({ ...strongFileAnswers(0), ...strongFileAnswers(1) }), async (client, requests) => {
+    const result = await client.callTool({
+      name: "verdict_review",
+      arguments: { ...FILES_ARGS, files: [{ path: "src/parser.ts", diff: "+ " + "x".repeat(50_001) }, FILES_ARGS.files[1]] },
+    });
+    const body = payload(result);
+    assert.equal(body.truncated, true);
+    // The truncated file is demoted to review; the intact sibling stays auto.
+    assert.equal(body.files[0].action, "review");
+    assert.ok(body.files[0].reason_codes.includes("incomplete_context"));
+    assert.equal(body.files[1].action, "auto");
+    assert.equal(body.files[1].reason_codes.includes("incomplete_context"), false);
+    // The change as a whole can never be auto on truncated context.
+    assert.equal(body.action, "review");
+    assert.ok(body.reason_codes.includes("incomplete_context"));
+    assert.match(requests[0].body.state.files[0].diff, /…truncated/);
+    assert.doesNotMatch(requests[0].body.state.files[1].diff, /…truncated/);
+  });
+});
+
