@@ -44,3 +44,37 @@ const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, r
   signal.addEventListener("abort", onAbort, { once: true });
 });
 
+export const typesafe: BuiltinDriver = {
+  name: "typesafe",
+  isConfigured: (env) => Boolean(env.TYPESAFE_API_KEY),
+  assertConfigured(env) {
+    if (!this.isConfigured(env)) throw new Error("TYPESAFE_API_KEY is not set.");
+  },
+  create(env) {
+    this.assertConfigured(env);
+    const key = env.TYPESAFE_API_KEY!;
+    const baseURL = env.TYPESAFE_BASE_URL || "https://api.typesafe.ai";
+    return {
+      name: this.name,
+      async ask({ state, questions, model, signal }) {
+        const url = `${baseURL.replace(/\/$/, "")}/v1/systemone`;
+        const body = JSON.stringify({ state, questions, model });
+        let response: { answers: unknown; usage?: { input_tokens?: number; output_tokens?: number }; model?: unknown };
+        for (let attempt = 1; ; attempt++) {
+          let wire: Response;
+          try {
+            wire = await fetch(url, {
+              method: "POST",
+              headers: { Authorization: `Bearer ${key}`, Accept: "application/json", "Content-Type": "application/json" },
+              body,
+              signal,
+            });
+          } catch {
+            if (signal.aborted) throw signal.reason;
+            throw new Error("TypeSafe API request failed");
+          }
+          if (isRetryableStatus(wire.status) && attempt < MAX_ATTEMPTS) {
+            // Fire-and-forget the connection release; awaiting a stream
+            // cancellation that never settles would stall past the caller's
+            // abort. Backoff itself is abort-aware.
+            void wire.body?.cancel().catch(() => {});
