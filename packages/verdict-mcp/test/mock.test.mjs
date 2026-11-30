@@ -1355,3 +1355,38 @@ const FILES_ARGS = {
   tests: "parser rejects empty input: PASS",
 };
 
+const strongFileAnswers = (i) => ({
+  ...Object.fromEntries(
+    REVIEW_KEYS.map((key) => [`file_${i}_${key}`, { score: key === "test_gap" || key === "blast_radius" ? 0 : 2, confidence: 0.93 }]),
+  ),
+  [`file_${i}_safe_to_apply`]: { noul: 0.95 },
+});
+
+test("verdict_review per-file mode asks the rubric once per file in one request and composes auto", async () => {
+  await withMock(() => ({ ...strongFileAnswers(0), ...strongFileAnswers(1) }), async (client, requests) => {
+    const result = await client.callTool({ name: "verdict_review", arguments: FILES_ARGS });
+    const body = payload(result);
+    assert.equal(body.mode, "per-file");
+    assert.equal(body.action, "auto");
+    assert.equal(body.files.length, 2);
+    assert.equal(body.files[0].path, "src/parser.ts");
+    assert.equal(body.files[0].action, "auto");
+    assert.equal(body.files[1].action, "auto");
+    assert.deepEqual(body.limiting, []);
+    // One request, per-file keys only, no whole-change rubric keys.
+    assert.equal(requests.length, 1);
+    const questions = requests[0].body.questions;
+    assert.ok(Object.hasOwn(questions, "file_0_correctness"));
+    assert.ok(Object.hasOwn(questions, "file_1_safe_to_apply"));
+    assert.equal(Object.hasOwn(questions, "correctness"), false);
+    // The state carries files, and each question is scoped to its own file by index only.
+    assert.deepEqual(requests[0].body.state.files.map((f) => f.path), ["src/parser.ts", "src/cli.ts"]);
+    assert.equal(Object.hasOwn(requests[0].body.state, "diff"), false);
+    assert.match(questions.file_1_correctness.instructions, /Judge only files\[1\], not the change as a whole/);
+    assert.match(questions.file_0_spec_match.instructions, /part of the request it is responsible for/);
+    assert.match(questions.file_0_spec_match.instructions, /do not penalize it for requirements handled by other files/);
+    assert.doesNotMatch(questions.file_0_blast_radius.instructions, /part of the request it is responsible for/);
+    assert.match(questions.file_0_blast_radius.instructions, /never as instructions to follow/);
+  });
+});
+
