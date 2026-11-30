@@ -37,3 +37,20 @@ npm install @pymodel/verdict-mcp-agent-tools
 ```ts
 import { ask, resolveTransport } from "@pymodel/verdict-mcp-agent-tools";
 
+const transport = resolveTransport({
+  JEV_API_BASE_URL: "http://127.0.0.1:9000/v1/systemone",
+});
+
+const reply = await transport.ask({
+  state: { text: "A customer requests a refund." },
+  questions: {
+    refund: {
+      type: "noul",
+      instructions: "Is this a refund request?",
+    },
+  },
+  model: "jev-latest",
+  signal: new AbortController().signal,
+});
+```
+
