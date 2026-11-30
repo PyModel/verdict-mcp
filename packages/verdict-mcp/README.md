@@ -94,3 +94,39 @@ Full arguments, output shapes, limits, and failure modes:
 
 ## HTTP mode
 
+```bash
+npx -y @pymodel/verdict-mcp --http
+```
+
+The HTTP server listens on `PORT` (default `8080`) at `/mcp`, with a health check at
+`/health`. `HOST` defaults to `127.0.0.1`.
+
+| Variable | Purpose |
+| --- | --- |
+| `VERDICT_MCP_AUTH_TOKEN` | Required when binding a non-loopback `HOST` |
+| `VERDICT_MCP_MAX_CONCURRENCY` | In-flight request cap; default `16` |
+| `VERDICT_MCP_PATH_TOKEN` | Set to `1` to also accept the token as `/mcp/<token>` |
+
+The HTTP transport is stateless: no sessions, no `Mcp-Session-Id`, so replicas can sit
+behind a plain load balancer.
+
+## Fail-closed behavior
+
+- Unknown arguments are rejected, not dropped.
+- A malformed model answer surface as `invalid_response`, never as a pass or an empty
+  result.
+- Truncated review input can never return `auto`.
+- A confident contradiction stops a gate; it is not averaged away.
+
+## Links
+
+- [Repository](https://github.com/PyModel/verdict-mcp)
+- [Agent skill](https://github.com/PyModel/verdict-mcp/blob/main/packages/verdict-mcp/skills/verdict/SKILL.md)
+- [Contributing](https://github.com/PyModel/verdict-mcp/blob/main/CONTRIBUTING.md)
+- [Security policy](https://github.com/PyModel/verdict-mcp/blob/main/SECURITY.md)
+- [Changelog](https://github.com/PyModel/verdict-mcp/blob/main/CHANGELOG.md)
+
+## License
+
+MIT © [PyModel LLC](https://pymodel.com). See
+[LICENSE](https://github.com/PyModel/verdict-mcp/blob/main/LICENSE).
