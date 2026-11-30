@@ -189,3 +189,38 @@ test("--http sheds load with 429 past VERDICT_MCP_MAX_CONCURRENCY", async () => 
     // Auth is checked before the cap: a bad credential gets 401 even when full.
     assert.equal(await post({ authorization: "Bearer wrong-token" }), 401);
     assert.equal(await post({}), 401);
+    assert.equal(await authed(), 429);
+    // Release the slot: finish the held body, wait for the response bytes (the
+    // SSE response keeps the socket open, so "close" would never fire), then
+    // drop the socket — freeing the slot happens when the response is written.
+    held.on("error", () => {});
+    held.end(body);
+    await once(held, "data");
+    held.destroy();
+    assert.equal(await authedEventually(), 200);
+  } finally {
+    held.destroy();
+    await stop();
+  }
+});
+
+// Raw request so the path reaches the server byte-for-byte (no URL normalization).
+function rawPost(url, path, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: url.hostname, port: url.port, path, method: "POST", headers: {
+      "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18", ...headers,
+    } }, (res) => { res.resume(); resolve(res.statusCode); });
+    req.on("error", reject);
+    req.end(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
+  });
+}
+
+test("--http ignores /mcp/<token> unless VERDICT_MCP_PATH_TOKEN=1", async () => {
+  const { url, stop } = await startHttp({ VERDICT_MCP_AUTH_TOKEN: TOKEN });
+  try {
+    assert.equal(await rawPost(url, `/mcp/${TOKEN}`), 404);
+  } finally {
+    await stop();
+  }
+});
+
