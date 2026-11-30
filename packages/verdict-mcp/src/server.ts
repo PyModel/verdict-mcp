@@ -826,3 +826,35 @@ tools.registerTool(
       }),
     );
 
+    const state = {
+      decision,
+      evidence,
+      priorities,
+      candidates: candidateKeys.map((c) => ({ id: c.key, description: c.description })),
+      requirements,
+    };
+    const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal);
+
+    const keyToId = new Map(candidateKeys.map((c) => [c.key, c.id]));
+    const expectedRecKeys = new Set([...candidateKeys.map((c) => c.key), ...(includeHatches ? Object.keys(DECIDE_ESCAPE_HATCHES) : [])]);
+    const expectedCheckKeys = new Set(["supported", "contradicted", "unknown"]);
+
+    const rec = validateChoiceAnswer(answers.recommendation, expectedRecKeys);
+    const recProbabilities: Record<string, number> = rec?.probabilities ?? {};
+    const recommendedKey = rec?.choice ?? null;
+    const checks = candidateKeys.flatMap((c, i) =>
+      requirements.map((_, j) => {
+        const answer = validateChoiceAnswer(answers[`check_${i}_${j}`], expectedCheckKeys);
+        return { candidate: c.id, requirement: j, answer: answer?.choice ?? "invalid_response" };
+      }),
+    );
+    const contradicted = recommendedKey && candidateKeySet.has(recommendedKey)
+      ? contradictsRecommendation(
+          checks.filter((c) => c.answer !== "invalid_response") as Array<{ candidate: string; requirement: number; answer: string }>,
+          keyToId.get(recommendedKey) ?? "",
+        )
+      : [];
+    // Escalation is opt-in and never re-selects: the model's recommendation is
+    // withdrawn, not replaced, so no fabricated choice reaches the caller.
+    const escalating = Boolean(escalate_on_contradiction) && contradicted.length > 0;
+
