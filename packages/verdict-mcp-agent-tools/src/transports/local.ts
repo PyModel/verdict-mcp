@@ -100,3 +100,23 @@ async function readBodyBounded(response: Response, deadline: Deadline, timeoutMs
       throw deadline.timedOut()
         ? new Error(`Jev request exceeded the ${timeoutMs}ms deadline while reading the response.`)
         : deadline.signal.reason;
+    }
+    throw error;
+  } finally {
+    deadline.signal.removeEventListener("abort", onAbort);
+    await reader.cancel().catch(() => {});
+    try {
+      reader.releaseLock();
+    } catch {
+      // Already released by cancel on some runtimes.
+    }
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
