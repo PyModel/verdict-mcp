@@ -99,3 +99,45 @@ The app also answers `/v1/decisions`, ignores the request's `model` field, and r
 
 From a source checkout, point the client at the built entry instead:
 
+```json
+{
+  "mcpServers": {
+    "verdict": {
+      "command": "node",
+      "args": ["/absolute/path/to/verdict-mcp/packages/verdict-mcp/dist/index.js"],
+      "env": {
+        "JEV_API_BASE_URL": "http://127.0.0.1:8012/v1/systemone"
+      }
+    }
+  }
+}
+```
+
+The server speaks MCP over stdio by default. The client key (`verdict` above) is yours to
+choose; the tools are always named `verdict_*`. Any Jev-compatible endpoint works; the
+Verdict app is the zero-dependency local option.
+
+## Configuration
+
+| Variable | Purpose |
+| --- | --- |
+| `JEV_API_BASE_URL` | Required local endpoint URL |
+| `JEV_API_KEY` | Optional bearer token for the local endpoint |
+| `JEV_PROVIDER` | Force a provider: `local`, `typesafe`, `openrouter`, `cloudflare`, or `vercel` |
+| `VERDICT_MCP_MODEL` | Model slug for providers that route by model; default `jev-latest`. The Verdict app ignores it. |
+| `VERDICT_MCP_REQUEST_TIMEOUT_MS` | Whole-request deadline; default `60000` |
+| `VERDICT_MCP_MAX_ATTEMPTS` | Attempts for 408, 409, 429, and 5xx; default `3` |
+| `VERDICT_MCP_TRANSPORT` | Set to `http` to start the HTTP transport instead of stdio |
+
+## HTTP mode
+
+```bash
+npx -y @pymodel/verdict-mcp --http
+```
+
+The server listens on `PORT` (default `8080`) at `/mcp`, with a health check at `/health`.
+`HOST` defaults to `127.0.0.1`. Binding a non-loopback address requires
+`VERDICT_MCP_AUTH_TOKEN`; see the
+[server README](packages/verdict-mcp/README.md#http-mode) for path-token and concurrency
+settings.
+
