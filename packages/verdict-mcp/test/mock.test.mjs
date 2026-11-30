@@ -116,3 +116,41 @@ test("local endpoint sends the standard request to the configured endpoint", asy
   );
 });
 
+test("local endpoint parses verdicts and reports the endpoint usage and default model", async () => {
+  // VERDICT_MCP_MODEL is unset: the global jev-latest default must reach the wire,
+  // and the usage echoed by the endpoint must reach the tool result verbatim.
+  await withMock(
+    (request) => ({ relation_claim0: pick("supports", Object.keys(request.questions.relation_claim0.criteria)) }),
+    async (client, requests) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      const body = payload(result);
+      assert.equal(body.results[0].verdict, "verified");
+      assert.equal(body.results[0].action, "auto");
+      assert.equal(body.summary.verified, 1);
+      assert.deepEqual(body.usage, { input_tokens: 42, output_tokens: 7 });
+      assert.equal(body.model, "jev-latest");
+      assert.equal(requests[0].body.model, "jev-latest");
+    },
+    localEnv,
+    { usage: { input_tokens: 42, output_tokens: 7 } },
+  );
+});
+
+test("local endpoint rejects a malformed response", async () => {
+  await withMock(
+    null,
+    async (client) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /invalid response/i);
+    },
+    localEnv,
+  );
+});
+
