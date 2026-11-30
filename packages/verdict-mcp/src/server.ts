@@ -492,3 +492,41 @@ tools.registerTool(
   },
 );
 
+// ─────────────────────────────────────────────────────────────────────────────
+// verdict_find
+// ─────────────────────────────────────────────────────────────────────────────
+tools.registerTool(
+  "verdict_find",
+  {
+    title: "Semantic search over candidates",
+    description:
+      "Rank candidates against a plain-language query with Jev — no embeddings needed. " +
+      "One Choice scores every candidate id by how well it answers the query, plus a Noul checks whether " +
+      "any candidate addresses the query at all (so a confident 'top hit' cannot masquerade as an answer). " +
+      "Use for 'which file/note/line covers X' across up to " +
+      `${MAX_CANDIDATES} candidates.`,
+    inputSchema: strictShape({
+      query: z.string().min(1).describe("What you are looking for, in natural language."),
+      candidates: candidatesSchema,
+      top_k: z.number().int().min(1).max(50).optional().describe("How many ranked candidates to return. Default 5."),
+    }),
+  },
+  async ({ query, candidates: rawCandidates, top_k }, ctx) => {
+    const topK = top_k ?? 5;
+    const { items: candidates } = ensureUniqueIds(
+      rawCandidates.map((c) => ({ id: c.id ?? "", text: truncate(c.text, MAX_CANDIDATE_CHARS) })),
+      "candidate",
+    );
+
+    const criteria: Record<string, null> = Object.fromEntries(candidates.map((c) => [c.id, null]));
+    const questions: Record<string, unknown> = {
+      best: choice(`Which candidate contains the best answer to: "${query}"?`, criteria),
+      exists: noul(`Does any candidate address or answer: "${query}"?`, {
+        true: "At least one candidate states or directly implies the answer",
+        false: "No candidate addresses this",
+      }),
+    };
+
+    const state = { query, candidates };
+    const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal);
+
