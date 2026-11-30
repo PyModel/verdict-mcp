@@ -710,3 +710,30 @@ tools.registerTool(
       };
     });
 
+    // Null prototype: a caller-supplied class id such as "__proto__" or
+    // "constructor" must be tallied as its own key, not swallowed by (or
+    // read from) Object.prototype.
+    const byClass: Record<string, number> = Object.create(null);
+    for (const r of results) {
+      if (r.classification !== null) byClass[r.classification] = (byClass[r.classification] ?? 0) + 1;
+    }
+
+    return text({
+      tool: "verdict_classify",
+      model: model,
+      provider,
+      summary: {
+        items: results.length,
+        auto: results.filter((r) => r.decision === "auto").length,
+        review: results.filter((r) => r.decision === "review" && r.status !== "invalid_response").length,
+        invalid_response: results.filter((r) => r.status === "invalid_response").length,
+        by_class: byClass,
+      },
+      thresholds: { auto_accept: autoAccept, minimum_margin: minMargin },
+      results,
+      usage,
+    });
+  },
+);
+
+
