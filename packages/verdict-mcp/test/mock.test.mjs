@@ -864,3 +864,40 @@ test("verdict_classify applies the 1e-9 argmax tolerance", async () => {
   });
 });
 
+test("verdict_classify fallback item ids never collide with explicit ones", async () => {
+  // The first item omits its id (fallback item0); the second explicitly
+  // claims "item0". The fallback must yield, so both result ids stay unique.
+  await withMock(() => ({
+    i0: pick("c0", CLASSIFY_KEYS),
+    i1: pick("c1", CLASSIFY_KEYS),
+  }), async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_classify", arguments: {
+      ...CLASSIFY_ARGS,
+      items: [{ text: "I was charged twice." }, { id: "item0", text: "Do you offer discounts?" }],
+    } }));
+    assert.deepEqual(body.results.map((r) => r.id), ["item0_2", "item0"]);
+    assert.deepEqual(body.results.map((r) => r.classification), ["billing", "sales"]);
+    assert.deepEqual(body.summary.by_class, { billing: 1, sales: 1 });
+  });
+});
+
+test("verdict_classify fallback class ids never collide with explicit ones", async () => {
+  // The first class omits its id (fallback class0); the second explicitly
+  // claims "class0". Probabilities keys must stay unique and map to the
+  // right class.
+  await withMock(() => ({
+    i0: pick("c0", ["c0", "c1"]),
+  }), async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_classify", arguments: {
+      items: [{ id: "message", text: "I was charged twice." }],
+      classes: [
+        { description: "Payments and refunds" },
+        { id: "class0", description: "Pricing and discounts" },
+      ],
+    } }));
+    assert.equal(body.results[0].classification, "class0_2");
+    assert.deepEqual(Object.keys(body.results[0].probabilities), ["class0_2", "class0"]);
+    assert.deepEqual(body.summary.by_class, { class0_2: 1 });
+  });
+});
+
