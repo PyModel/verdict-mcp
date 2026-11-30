@@ -35,3 +35,35 @@ what the previous one could not:
    all defer to the harness's own permission system. A Jev outage never
    blocks the agent, and the gate never fabricates an allow.
 
+This is the same shape as the LLM routing literature: the matcher is the cheap
+router, Jev's Choice distribution is the quality estimator, and the deny
+threshold is the cost dial. Raise it to deny less, lower it toward 0.5 to deny
+more; like any threshold, tune it against your own traffic, not a benchmark.
+
+## Quick start
+
+Run from a source checkout with Node.js 22 or newer. The OpenCode and pi
+adapters also require `node` on the host's PATH; they do not launch the
+host application's own executable as a JavaScript runtime.
+
+```sh
+npm ci
+# Inspect the constructed judgment without any credentials:
+node packages/verdict-mcp/examples/hook-gate.mjs --policy "No force pushes. Never touch the production database." \
+  --dry-run < packages/verdict-mcp/examples/hook-gate-sample.json
+
+# Live (needs JEV_API_BASE_URL; JEV_API_KEY is optional):
+node packages/verdict-mcp/examples/hook-gate.mjs --policy-file policy.md < packages/verdict-mcp/examples/hook-gate-sample.json
+```
+
+`--policy` / `--policy-file` carry the policy (bounded at 2,000 characters to
+fit `verdict_decide` priorities). `--ask` maps the `ask_user` escape hatch to
+`permissionDecision: "ask"` (Claude Code only — Codex reports `ask` as an
+unsupported verdict and continues the call). There is no auto-allow option:
+`proceed` always defers to the harness. `--block-threshold` is between 0.5
+and 1. `--timeout-ms` (default 15,000; maximum 60,000) bounds policy loading,
+stdin, connection, judgment and cleanup, with up to three additional seconds
+for subprocess termination. On timeout the gate defers. Raw stdin is capped
+at 32 KiB and complete evidence (including tool name and cwd) at 6,000
+characters; oversized inputs defer without judging a truncated action.
+
