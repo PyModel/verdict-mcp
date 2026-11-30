@@ -858,3 +858,32 @@ tools.registerTool(
     // withdrawn, not replaced, so no fabricated choice reaches the caller.
     const escalating = Boolean(escalate_on_contradiction) && contradicted.length > 0;
 
+    return text({
+      tool: "verdict_decide",
+      model: model,
+      provider,
+      recommendation: rec
+        ? {
+            selected: escalating
+              ? null
+              : candidateKeySet.has(recommendedKey!) ? (keyToId.get(recommendedKey!) ?? recommendedKey!) : recommendedKey!,
+            escaped: escalating ? false : recommendedKey !== null && !candidateKeySet.has(recommendedKey),
+            confidence: rec.confidence,
+            probabilities: Object.fromEntries(
+              Object.entries(recProbabilities).map(([k, p]) => [candidateKeySet.has(k) ? keyToId.get(k) : k, p]),
+            ),
+            contradicted_requirements: contradicted,
+            ...(escalating ? { status: "escalate" as const } : {}),
+          }
+        : { selected: null, escaped: null, confidence: null, probabilities: null, contradicted_requirements: [], status: "invalid_response" },
+      requirements_checked: requirements.length,
+      checks,
+      warnings:
+        contradicted.length > 0
+          ? [`Requirement${contradicted.length > 1 ? "s" : ""} ${contradicted.map((i) => i + 1).join(", ")} contradicted by the recommended candidate; inspect before acting`]
+          : [],
+      usage,
+    });
+  },
+);
+
