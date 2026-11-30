@@ -1,0 +1,80 @@
+name: Bug report
+description: Report a reproducible problem with a Verdict tool or the server.
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Redact secrets and private data.
+        For security issues, follow [SECURITY.md](https://github.com/PyModel/verdict-mcp/blob/main/SECURITY.md)
+        instead of opening an issue.
+  - type: input
+    id: version
+    attributes:
+      label: Package and version
+      description: Which package, which version, or the commit SHA.
+      placeholder: "@pymodel/verdict-mcp 0.15.0"
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version
+      placeholder: "24.22.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Transport
+      options:
+        - stdio
+        - HTTP
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: endpoint
+    attributes:
+      label: Endpoint type
+      description: Local Jev server, hosted provider, or mock. Never include keys.
+      placeholder: "Local Jev endpoint at 127.0.0.1:9000"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Configure the MCP client ...
+        2. Call verdict_ ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the tool output and the action you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Server stderr or client output. Redact secrets.
+      render: shell
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirmation
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: This is not a security vulnerability.
+          required: true

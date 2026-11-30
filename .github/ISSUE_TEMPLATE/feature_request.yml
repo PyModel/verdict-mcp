@@ -1,0 +1,51 @@
+name: Feature request
+description: Propose a new tool, option, provider, or improvement.
+title: "[feat]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Verdict is deliberately small and fail-closed. Explain the judgment the agent is
+        getting wrong today, not only the API you want.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What does an agent (or user) get wrong without this change?
+      placeholder: "An agent ... and the current tools cannot ..."
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Inputs, outputs, limits, and the fail-closed path.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Existing tools, regex, deterministic code, or doing nothing.
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Surface
+      options:
+        - Server tool
+        - Transport or provider
+        - HTTP mode
+        - Documentation or skill
+        - Packaging or CI
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirmation
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I read CONTRIBUTING.md and the design constraints.
+          required: true

@@ -1,0 +1,123 @@
+<div align="center">
+
+# @pymodel/verdict-mcp
+
+**Typed judgment tools for coding agents, over MCP.**
+
+[![npm](https://img.shields.io/badge/npm-%40pymodel%2Fverdict--mcp-CB3837?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@pymodel/verdict-mcp)
+[![node](https://img.shields.io/badge/node-%E2%89%A522-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
+[![license](https://img.shields.io/github/license/PyModel/verdict-mcp?style=flat-square)](https://github.com/PyModel/verdict-mcp/blob/main/LICENSE)
+
+</div>
+
+Verdict exposes twelve typed judgment tools over the Model Context Protocol: screen
+untrusted text, verify claims against evidence, rank and classify by meaning, compare
+passages, extract and audit fields, review patches, and gate completion claims.
+
+The server is local-first. Tool calls go to a Jev-compatible endpoint you host:
+`POST {model, state, questions}` → `{answers, usage, model}`. Judgments are advisory;
+your agent or harness still owns policy.
+
+## Install
+
+```bash
+npx -y @pymodel/verdict-mcp
+```
+
+Or install the binary:
+
+```bash
+npm install -g @pymodel/verdict-mcp
+verdict-mcp
+```
+
+Requires **Node.js 22 or newer**.
+
+## MCP client
+
+```json
+{
+  "mcpServers": {
+    "verdict": {
+      "command": "npx",
+      "args": ["-y", "@pymodel/verdict-mcp"],
+      "env": {
+        "JEV_API_BASE_URL": "http://127.0.0.1:9000/v1/systemone"
+      }
+    }
+  }
+}
+```
+
+The server speaks MCP over stdio by default and exposes tools named `verdict_*`.
+
+## Tools
+
+| Tool | What it answers |
+| --- | --- |
+| `verdict_screen` | Is this fetched or pasted text safe to put in context? |
+| `verdict_verify` | Do these claims hold against this evidence? |
+| `verdict_noul` | How likely is each stated proposition? |
+| `verdict_find` | Which candidate answers the query — and does any candidate answer it? |
+| `verdict_rerank` | How should every candidate be ordered by relevance? |
+| `verdict_classify` | Which class from one shared catalog applies to each item? |
+| `verdict_decide` | Which of 2–6 bounded options fits the evidence and priorities? |
+| `verdict_compare` | Do two passages agree, contradict, or discuss different facts? |
+| `verdict_extract` | Which regex candidate is the verbatim field value? |
+| `verdict_audit` | Are these extracted values faithful to the source text? |
+| `verdict_review` | Is this patch actually done, per the request? |
+| `verdict_gate` | Does the patch pass review *and* do the completion claims verify? |
+
+Full arguments, output shapes, limits, and failure modes:
+[tool reference](https://github.com/PyModel/verdict-mcp/blob/main/packages/verdict-mcp/skills/verdict/reference/tools.md).
+
+## Configuration
+
+| Variable | Purpose |
+| --- | --- |
+| `JEV_API_BASE_URL` | Required local endpoint URL |
+| `JEV_API_KEY` | Optional bearer token for the local endpoint |
+| `JEV_PROVIDER` | Force a provider: `local`, `typesafe`, `openrouter`, `cloudflare`, or `vercel` |
+| `VERDICT_MCP_MODEL` | Model slug; default `jev-latest` |
+| `VERDICT_MCP_REQUEST_TIMEOUT_MS` | Whole-request deadline; default `60000` |
+| `VERDICT_MCP_MAX_ATTEMPTS` | Attempts for 408, 409, 429, and 5xx; default `3` |
+| `VERDICT_MCP_TRANSPORT` | Set to `http` to start the HTTP transport instead of stdio |
+
+## HTTP mode
+
+```bash
+npx -y @pymodel/verdict-mcp --http
+```
+
+The HTTP server listens on `PORT` (default `8080`) at `/mcp`, with a health check at
+`/health`. `HOST` defaults to `127.0.0.1`.
+
+| Variable | Purpose |
+| --- | --- |
+| `VERDICT_MCP_AUTH_TOKEN` | Required when binding a non-loopback `HOST` |
+| `VERDICT_MCP_MAX_CONCURRENCY` | In-flight request cap; default `16` |
+| `VERDICT_MCP_PATH_TOKEN` | Set to `1` to also accept the token as `/mcp/<token>` |
+
+The HTTP transport is stateless: no sessions, no `Mcp-Session-Id`, so replicas can sit
+behind a plain load balancer.
+
+## Fail-closed behavior
+
+- Unknown arguments are rejected, not dropped.
+- A malformed model answer surface as `invalid_response`, never as a pass or an empty
+  result.
+- Truncated review input can never return `auto`.
+- A confident contradiction stops a gate; it is not averaged away.
+
+## Links
+
+- [Repository](https://github.com/PyModel/verdict-mcp)
+- [Agent skill](https://github.com/PyModel/verdict-mcp/blob/main/packages/verdict-mcp/skills/verdict/SKILL.md)
+- [Contributing](https://github.com/PyModel/verdict-mcp/blob/main/CONTRIBUTING.md)
+- [Security policy](https://github.com/PyModel/verdict-mcp/blob/main/SECURITY.md)
+- [Changelog](https://github.com/PyModel/verdict-mcp/blob/main/CHANGELOG.md)
+
+## License
+
+MIT © [PyModel LLC](https://pymodel.com). See
+[LICENSE](https://github.com/PyModel/verdict-mcp/blob/main/LICENSE).
