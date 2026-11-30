@@ -2448,3 +2448,31 @@ test("verdict_verify asks whether the evidence reports on the claim's own subjec
   });
 });
 
+test("verdict_verify: a contradiction about a different subject is unsupported, kept visible, and goes to review", async () => {
+  await checkAnswer("verdict_verify", VERIFY_ARGS, { relation_claim0: contradicts, subject_claim0: { noul: 0.2 } }, (body) => {
+    const r = body.results[0];
+    assert.equal(r.verdict, "unsupported");
+    assert.equal(r.relation_verdict, "contradicted"); // the model's relation answer is not hidden
+    assert.equal(r.same_subject, 0.2);
+    assert.equal(r.action, "review");
+    assert.equal(body.summary.contradicted, 0);
+    assert.equal(body.summary.unsupported, 1);
+  });
+});
+
+test("verdict_verify: subject_at is a parameter", async () => {
+  await checkAnswer("verdict_verify", { ...VERIFY_ARGS, subject_at: 0.1 }, { relation_claim0: contradicts, subject_claim0: { noul: 0.2 } },
+    (body) => assert.equal(body.results[0].verdict, "contradicted"));
+});
+
+test("verdict_verify: missing or malformed subject answers keep contradictions visible but require review", async () => {
+  for (const subject of [undefined, null, {}, { noul: -0.1 }, { noul: 2 }, { noul: "x" }]) {
+    await checkAnswer("verdict_verify", { ...VERIFY_ARGS, auto_accept: 0 }, { relation_claim0: contradicts, ...(subject === undefined ? {} : { subject_claim0: subject }) }, (body) => {
+      assert.equal(body.results[0].verdict, "contradicted");
+      assert.equal(body.results[0].same_subject, null);
+      assert.equal(body.results[0].action, "review");
+      assert.equal(body.summary.needs_review, 1);
+    });
+  }
+});
+
