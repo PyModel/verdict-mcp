@@ -1,0 +1,82 @@
+{
+  "name": "@pymodel/verdict-mcp",
+  "version": "0.15.0",
+  "description": "Local MCP server exposing typed judgment tools: verify claims, screen for injection, find, rerank, classify, decide, compare passages, extract fields, audit values, review patches, and gate completion claims.",
+  "type": "module",
+  "license": "MIT",
+  "author": {
+    "name": "PyModel LLC",
+    "email": "hello@pymodel.com",
+    "url": "https://pymodel.com"
+  },
+  "homepage": "https://github.com/PyModel/verdict-mcp#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PyModel/verdict-mcp.git",
+    "directory": "packages/verdict-mcp"
+  },
+  "bugs": {
+    "url": "https://github.com/PyModel/verdict-mcp/issues"
+  },
+  "bin": {
+    "verdict-mcp": "dist/index.js"
+  },
+  "main": "./dist/server.js",
+  "types": "./dist/server.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "skills"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc",
+    "start": "node dist/index.js",
+    "start:http": "node dist/index.js --http",
+    "typecheck": "tsc --noEmit",
+    "prepack": "npm run build",
+    "pretest": "npm run build",
+    "test": "node --test test/unit.test.mjs test/mock.test.mjs test/http.test.mjs test/server.test.mjs test/hook-gate.test.mjs",
+    "pretest:e2e": "npm run build",
+    "test:e2e": "node --test test/e2e.test.mjs"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "llm",
+    "judgment",
+    "verification",
+    "guardrails",
+    "prompt-injection",
+    "semantic-search",
+    "code-review"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "@pymodel/verdict-mcp-agent-tools": "^0.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^7.0.2"
+  }
+}
