@@ -1342,3 +1342,35 @@ tools.registerTool(
                 .min(1)
                 .max(MAX_AUDIT_REQUEST_CHARS)
                 .describe("What was to be extracted, in one sentence (e.g. 'the due date in YYYY-MM-DD')."),
+              value: z
+                .string()
+                .max(MAX_AUDIT_VALUE_CHARS)
+                .describe("The extracted value, verbatim; empty when the extractor returned nothing."),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(MAX_AUDIT_RECORDS)
+        .describe(`Extracted values to audit against the source. Up to ${MAX_AUDIT_RECORDS} per call.`),
+      wrong_at: z
+        .number()
+        .min(0.5)
+        .max(1)
+        .optional()
+        .describe("A record's P(wrong) at or above this flags the value and escalates. Default 0.7."),
+    }),
+  },
+  async ({ source, records, wrong_at: wrongAtRaw }, ctx) => {
+    const wrongAt = wrongAtRaw ?? 0.7;
+
+    // Reject duplicate ids so wire-key mapping can never alias results.
+    const seenIds = new Set<string>();
+    for (const record of records) {
+      if (seenIds.has(record.id)) throw new Error("Duplicate record id: " + record.id);
+      seenIds.add(record.id);
+    }
+
+    const truncated =
+      source.length > MAX_REVIEW_DOC_CHARS ||
+      records.some((record) => record.request.length > MAX_AUDIT_REQUEST_CHARS || record.value.length > MAX_AUDIT_VALUE_CHARS);
+
