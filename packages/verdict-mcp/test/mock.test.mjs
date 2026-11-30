@@ -2349,3 +2349,41 @@ test("verdict_review reason codes and limiting rubrics cover each action path", 
     assert.deepEqual(body.limiting_rubrics, []);
   });
 
+  // composite_below_floor: the least favorable rubric limits.
+  await withMock(() => ({
+    correctness: { score: 2, confidence: 0.9 },
+    spec_match: { score: 2, confidence: 0.9 },
+    test_gap: { score: 2, confidence: 0.9 },
+    blast_radius: { score: 2, confidence: 0.9 },
+    safe_to_apply: { noul: 0.95 },
+  }), async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_review", arguments: { ...REVIEW_ARGS, composite_floor: 0.99 } }));
+    assert.equal(body.action, "review");
+    assert.deepEqual(body.reason_codes, ["composite_below_floor"]);
+    assert.deepEqual(body.limiting_rubrics, ["test_gap", "blast_radius"]);
+  });
+
+  // confidence_below_auto_accept: confidences clear review_at but not auto_accept.
+  await withMock(() => ({
+    ...STRONG_REVIEW,
+    correctness: { score: 2, confidence: 0.6 },
+    safe_to_apply: { noul: 0.95 },
+  }), async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_review", arguments: REVIEW_ARGS }));
+    assert.equal(body.action, "review");
+    assert.deepEqual(body.reason_codes, ["confidence_below_auto_accept"]);
+    assert.deepEqual(body.limiting_rubrics, ["correctness"]);
+  });
+
+  // Truncation demotes auto to review and says so.
+  await withMock(() => ({ ...STRONG_REVIEW, safe_to_apply: { noul: 0.95 } }), async (client) => {
+    const body = payload(await client.callTool({
+      name: "verdict_review",
+      arguments: { ...REVIEW_ARGS, diff: "+ " + "x".repeat(60_000) },
+    }));
+    assert.equal(body.action, "review");
+    assert.equal(body.truncated, true);
+    assert.deepEqual(body.reason_codes, ["incomplete_context"]);
+  });
+});
+
