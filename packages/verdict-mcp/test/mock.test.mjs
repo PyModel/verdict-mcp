@@ -194,3 +194,39 @@ test("local endpoint retries a retryable 5xx once and succeeds on the second att
   );
 });
 
+test("local endpoint stops after VERDICT_MCP_MAX_ATTEMPTS attempts and surfaces the last status", async () => {
+  await withMock(
+    {},
+    async (client, requests) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /503/);
+      assert.equal(requests.length, 2);
+    },
+    (port) => localEnv(port, { VERDICT_MCP_MAX_ATTEMPTS: "2" }),
+    { status: 503, raw: JSON.stringify({ error: "unavailable" }) },
+  );
+});
+
+test("local endpoint does not retry a non-retryable status", async () => {
+  // A 400 means the request was processed and rejected; re-sending it would
+  // burn a paid call for a deterministic outcome.
+  await withMock(
+    {},
+    async (client, requests) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /400/);
+      assert.equal(requests.length, 1);
+    },
+    localEnv,
+    { status: 400, raw: JSON.stringify({ error: "bad request" }) },
+  );
+});
+
