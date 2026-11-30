@@ -73,3 +73,32 @@ test("--http serves 2025-era and 2026-07-28 clients statelessly behind a bearer 
   }
 });
 
+test("--http on loopback without a token rejects a foreign Host or Origin (DNS rebinding)", async () => {
+  const { url, stop } = await startHttp({ HOST: "127.0.0.1", PORT: "0" });
+  // node:http, not fetch: fetch silently drops a caller-set Host header.
+  const post = (extra) =>
+    new Promise((resolve, reject) => {
+      const req = request(url, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...extra },
+      }, (res) => {
+        let body = "";
+        res.on("data", (chunk) => (body += chunk));
+        res.on("end", () => resolve({ status: res.statusCode, body }));
+      });
+      req.on("error", reject);
+      req.end(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
+    });
+  try {
+    for (const extra of [{ host: "evil.example" }, { origin: "https://evil.example" }]) {
+      const { status, body } = await post(extra);
+      assert.equal(status, 403);
+      // Fixed-string rejection: the attacker-controlled value must not be echoed.
+      assert.ok(!body.includes("evil.example"), `reflected rejection value in body: ${body}`);
+      assert.equal(JSON.parse(body).error.message, "Forbidden");
+    }
+  } finally {
+    await stop();
+  }
+});
+
