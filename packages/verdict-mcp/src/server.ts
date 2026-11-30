@@ -1112,3 +1112,50 @@ tools.registerTool(
           z.object({
             id: z.string().regex(/^[a-z][a-z0-9_-]*$/).max(64).describe("Field name, e.g. 'price' or 'version'."),
             pattern: z.string().min(1).max(500).describe("JavaScript regex source (without delimiters) that matches candidate values. Runs in a sandboxed worker with a hard timeout."),
+            flags: z.string().max(8).optional().describe("Regex flags (e.g. 'i'). 'g' is always added; non-letters are dropped."),
+            description: z.string().min(1).max(2000).describe("What the field is, so Jev can pick the right candidate among regex matches."),
+          }).strict(),
+        )
+        .min(1)
+        .max(MAX_EXTRACT_FIELDS)
+        .describe(`Fields to extract. Up to ${MAX_EXTRACT_FIELDS} per call, all judged in one request.`),
+      purpose: z.string().optional().describe("What the extraction is for; shared across fields."),
+      auto_accept: z.number().min(0).max(1).optional().describe("Minimum top probability for auto. Default 0.85."),
+      minimum_margin: z.number().min(0).max(1).optional().describe("Minimum winner-to-runner-up gap for auto. Default 0.5."),
+    }),
+  },
+  async ({ document, fields: rawFields, purpose, auto_accept, minimum_margin }, ctx) => {
+    const autoAccept = auto_accept ?? 0.85;
+    const minMargin = minimum_margin ?? 0.5;
+    const doc = truncate(document, 50000);
+
+    const seenFieldIds = new Set<string>();
+    for (const f of rawFields) {
+      if (seenFieldIds.has(f.id)) throw new Error(`Duplicate field id: ${f.id}`);
+      seenFieldIds.add(f.id);
+    }
+
+    // Regex runs in an isolated worker; Jev only picks among the matches.
+    // Zero-length matches are dropped and overlong matches are skipped before
+    // the cap is applied, so eligible matches are never crowded out by
+    // ineligible ones, and candidate identity on the wire always equals the
+    // value returned.
+    const fields = [];
+    for (let i = 0; i < rawFields.length; i++) {
+      // A cancelled request's regex work serves nobody; stop scheduling it.
+      if (ctx.mcpReq.signal.aborted) break;
+      const f = rawFields[i];
+      // Strip every g (and non-letters) before appending exactly one, so
+      // multi-letter flags like "gi" never become "gig" and throw.
+      const flags = (f.flags ?? "").replace(/[^a-z]/g, "").replace(/g/g, "") + "g";
+      const result = await runRegex(doc, f.pattern, flags, ctx.mcpReq.signal);
+      fields.push({
+        ...f,
+        key: `f${i}`,
+        candidates: result.error ? [] : result.candidates,
+        tooLong: result.tooLong,
+        truncated: result.truncated,
+        error: result.error,
+      });
+    }
+
