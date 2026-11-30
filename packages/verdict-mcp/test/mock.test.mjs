@@ -1626,3 +1626,38 @@ test("verdict_gate rejects evidence with no non-empty text before calling Jev", 
   });
 });
 
+test("verdict_review escalates on unknown rubric confidence even at zero thresholds", async () => {
+  await withMock(() => ({
+    ...STRONG_REVIEW,
+    test_gap: { score: 0, confidence: null }, // unknown confidence
+    safe_to_apply: { noul: 0.95 },
+  }), async (client) => {
+    const result = await client.callTool({
+      name: "verdict_review",
+      arguments: { ...REVIEW_ARGS, auto_accept: 0, review_at: 0, composite_floor: 0 },
+    });
+    const body = payload(result);
+    // A bare zero coercion would satisfy every zero threshold and return auto.
+    assert.equal(body.action, "escalate");
+    assert.equal(body.scores.test_gap.confidence, null);
+  });
+});
+
+test("verdict_gate escalates on unknown claim confidence even at zero thresholds", async () => {
+  await withMock(() => ({
+    ...STRONG_REVIEW,
+    safe_to_apply: { noul: 0.95 },
+    claim_0: { choice: "verified", confidence: null, probabilities: { verified: 1, contradicted: 0, unsupported: 0 } },
+  }), async (client) => {
+    const result = await client.callTool({
+      name: "verdict_gate",
+      arguments: { ...GATE_ARGS, auto_accept: 0, review_at: 0, composite_floor: 0 },
+    });
+    const body = payload(result);
+    assert.equal(body.action, "escalate");
+    assert.equal(body.verification.results[0].action, "escalate");
+    assert.ok(body.reason_codes.includes("claim_confidence_low"));
+    assert.ok(!body.reason_codes.includes("accepted"));
+  });
+});
+
