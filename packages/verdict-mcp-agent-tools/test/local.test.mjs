@@ -54,3 +54,43 @@ test("local transport sends a bearer key when configured", async () => {
   });
 });
 
+test("local transport retries the not-processed allowlist and surfaces a fixed status otherwise", async () => {
+  await withEndpoint((_request, res, count) => {
+    if (count === 1) return reply(res, { error: "busy" }, 503);
+    reply(res, { answers: answer, usage: { input_tokens: 1, output_tokens: 1 } });
+  }, async (url, requests) => {
+    const transport = resolveTransport({ JEV_API_BASE_URL: url, VERDICT_MCP_MAX_ATTEMPTS: "2" });
+    const response = await transport.ask({ state: null, questions, model: "jev-latest", signal: new AbortController().signal });
+    assert.deepEqual(response.answers, answer);
+    assert.equal(requests.length, 2);
+  });
+  await withEndpoint((_request, res) => reply(res, { error: "body-secret" }, 400), async (url, requests) => {
+    const transport = resolveTransport({ JEV_API_BASE_URL: url });
+    await assert.rejects(
+      transport.ask({ state: null, questions, model: "jev-latest", signal: new AbortController().signal }),
+      (error) => error.message === "Jev endpoint 400" && !error.message.includes("body-secret"),
+    );
+    assert.equal(requests.length, 1);
+  });
+});
+
+test("local transport rejects malformed envelopes instead of crediting them", async () => {
+  for (const payload of [[], { answers: [] }, { answers: answer, usage: { input_tokens: -1, output_tokens: 0 } }, { answers: answer, model: 1 }]) {
+    await withEndpoint((_request, res) => reply(res, payload), async (url) => {
+      const transport = resolveTransport({ JEV_API_BASE_URL: url });
+      await assert.rejects(
+        transport.ask({ state: null, questions, model: "jev-latest", signal: new AbortController().signal }),
+        /invalid response/,
+      );
+    });
+  }
+});
+
+test("local transport is selected by ask and returns a validated answer", async () => {
+  await withEndpoint((_request, res) => reply(res, { answers: answer, usage: { input_tokens: 3, output_tokens: 1 } }), async (url) => {
+    const result = await ask({ state: null, questions, model: "jev-latest", signal: new AbortController().signal }, { env: { JEV_API_BASE_URL: url } });
+    assert.equal(result.ok, true, result.ok ? "" : result.message);
+    assert.equal(result.provider, "local");
+    assert.deepEqual(result.answer, answer);
+  });
+});
