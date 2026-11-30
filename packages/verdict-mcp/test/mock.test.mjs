@@ -431,3 +431,35 @@ test("the retry allowlist is 408, 409, 429, and 500 through 599", async () => {
   );
 });
 
+test("local endpoint rejects a non-object answers envelope and fails closed on an empty one", async () => {
+  // An array answers envelope is rejected at the transport boundary.
+  await withMock(
+    [],
+    async (client) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /invalid response/i);
+    },
+    localEnv,
+  );
+  // An empty answers object reaches the tools, which fail closed per claim
+  // instead of the transport aborting the whole call.
+  await withMock(
+    {},
+    async (client) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      assert.notEqual(result.isError, true);
+      const body = payload(result);
+      assert.equal(body.results[0].status, "invalid_response");
+      assert.equal(body.results[0].verdict, "unknown");
+    },
+    localEnv,
+  );
+});
+
