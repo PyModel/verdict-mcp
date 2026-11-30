@@ -1696,3 +1696,37 @@ test("verdict_gate rejects claim answers whose probabilities do not sum to one",
   });
 });
 
+test("verdict_gate rejects claim answers with out-of-range or non-argmax probabilities", async () => {
+  const bad = [
+    { choice: "verified", confidence: 0.99, probabilities: { verified: 1.2, contradicted: -0.1, unsupported: -0.1 } },
+    { choice: "verified", confidence: 0.99, probabilities: { verified: 0.2, contradicted: 0.7, unsupported: 0.1 } },
+    { choice: "verified", confidence: 0.99, probabilities: { verified: 1, contradicted: 0 } },
+  ];
+  for (const claimAnswer of bad) {
+    await withMock(() => ({ ...STRONG_REVIEW, safe_to_apply: { noul: 0.95 }, claim_0: claimAnswer }), async (client) => {
+      const result = await client.callTool({ name: "verdict_gate", arguments: GATE_ARGS });
+      const body = payload(result);
+      assert.equal(body.verification.summary.invalid_response, 1);
+      assert.equal(body.action, "escalate");
+    });
+  }
+});
+
+test("verdict_gate demotes auto to review and records incomplete_context when the diff is truncated", async () => {
+  await withMock(() => ({
+    ...STRONG_REVIEW,
+    safe_to_apply: { noul: 0.95 },
+    claim_0: pick("verified", CLAIM_KEYS),
+  }), async (client) => {
+    const result = await client.callTool({
+      name: "verdict_gate",
+      arguments: { ...GATE_ARGS, diff: "+ " + "x".repeat(50_001) },
+    });
+    const body = payload(result);
+    assert.equal(body.truncated, true);
+    assert.equal(body.action, "review");
+    assert.ok(body.reason_codes.includes("incomplete_context"));
+    assert.ok(!body.reason_codes.includes("accepted"));
+  });
+});
+
