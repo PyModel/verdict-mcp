@@ -1,11 +1,6 @@
 <div align="center">
 
-# Verdict-mcp
-
-**Typed judgment tools for coding agents.**
-
-Twelve MCP tools for the calls agents get wrong: checking a claim against evidence,
-screening untrusted text, choosing by meaning, reviewing a patch, and gating "done".
+<img src="assets/banner.svg" alt="Verdict" width="100%" />
 
 [![CI](https://github.com/PyModel/verdict-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/PyModel/verdict-mcp/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/badge/npm-%40pymodel%2Fverdict--mcp-CB3837?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@pymodel/verdict-mcp)
@@ -14,6 +9,9 @@ screening untrusted text, choosing by meaning, reviewing a patch, and gating "do
 [![MCP](https://img.shields.io/badge/MCP-compatible-6E56CF?style=flat-square)](https://modelcontextprotocol.io)
 
 </div>
+
+Twelve MCP tools for the calls agents get wrong: checking a claim against evidence,
+screening untrusted text, choosing by meaning, reviewing a patch, and gating "done".
 
 ## Why Verdict
 

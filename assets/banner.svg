@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 260" width="1200" height="260" role="img" aria-label="Verdict-mcp — local judgment tools for coding agents">
+  <title>Verdict-mcp</title>
+  <desc>Local judgment tools for coding agents, with a native macOS Verdict app and a cross-platform CLI.</desc>
+
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5EEAD4" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#5EEAD4" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect x="0" y="0" width="1200" height="260" fill="#0B1220"/>
+  <circle cx="168" cy="130" r="120" fill="url(#glow)"/>
+  <rect x="0.5" y="0.5" width="1199" height="259" fill="none" stroke="#1E293B" stroke-width="1"/>
+  <rect x="0" y="0" width="1200" height="2" fill="#5EEAD4" opacity="0.8"/>
+
+  <!-- Decision mark: evidence nodes feed a single verdict. -->
+  <g>
+    <rect x="64" y="30" width="200" height="200" rx="36" fill="#101A2E" stroke="#1E293B" stroke-width="2"/>
+
+    <line x1="110" y1="84" x2="132" y2="106" stroke="#334155" stroke-width="2"/>
+    <line x1="110" y1="176" x2="132" y2="154" stroke="#334155" stroke-width="2"/>
+    <line x1="226" y1="130" x2="212" y2="130" stroke="#334155" stroke-width="2"/>
+
+    <circle cx="164" cy="130" r="66" fill="none" stroke="#263449" stroke-width="2" stroke-dasharray="3 9"/>
+    <circle cx="164" cy="130" r="48" fill="#0C2B27" stroke="#5EEAD4" stroke-width="2.5"/>
+    <path d="M140 130 L157 147 L189 111" fill="none" stroke="#F8FAFC" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <circle cx="104" cy="78" r="6" fill="#818CF8"/>
+    <circle cx="104" cy="182" r="6" fill="#818CF8"/>
+    <circle cx="232" cy="130" r="6" fill="#818CF8"/>
+  </g>
+
+  <text x="1136" y="54" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600" letter-spacing="2" fill="#94A3B8">MCP · 12 TOOLS</text>
+
+  <text x="320" y="116" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="62" font-weight="700" letter-spacing="-1.6" fill="#F8FAFC">verdict-mcp</text>
+  <text x="322" y="158" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="21" font-weight="500" letter-spacing="0.1" fill="#94A3B8">Local judgment tools for coding agents</text>
+
+  <rect x="322" y="184" width="262" height="34" rx="17" fill="#0F1B2D" stroke="#1E293B" stroke-width="1"/>
+  <text x="340" y="206" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600" letter-spacing="0.7" fill="#5EEAD4">VERDICT APP · SWIFT · MACOS</text>
+
+  <rect x="596" y="184" width="196" height="34" rx="17" fill="#0F1B2D" stroke="#1E293B" stroke-width="1"/>
+  <text x="614" y="206" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600" letter-spacing="0.7" fill="#A5B4FC">CLI · ANY PLATFORM</text>
+</svg>
