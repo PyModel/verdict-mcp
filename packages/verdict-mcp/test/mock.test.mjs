@@ -1283,3 +1283,36 @@ test("verdict_audit demotes pass to review on a truncated source and honors wron
 
 // ── verdict_review / verdict_gate ────────────────────────────────────────────────────
 
+const REVIEW_KEYS = ["correctness", "spec_match", "test_gap", "blast_radius"];
+// Strong answers across the rubric: correct, on-request, no test gap, tiny blast radius.
+const STRONG_REVIEW = Object.fromEntries(
+  REVIEW_KEYS.map((key) => [key, { score: key === "test_gap" || key === "blast_radius" ? 0 : 2, confidence: 0.93 }]),
+);
+const CLAIM_KEYS = ["verified", "contradicted", "unsupported"];
+const REVIEW_ARGS = {
+  request: "Reject empty parser input",
+  diff: "+ if (!input) throw new Error('Empty input');",
+  tests: "parser rejects empty input: PASS",
+};
+const GATE_ARGS = {
+  ...REVIEW_ARGS,
+  claims: ["The empty-input parser test passed."],
+  evidence: [{ id: "test-output", text: "parser rejects empty input: PASS" }],
+};
+
+test("verdict_review returns auto on a strong patch and sends anti-injection framing", async () => {
+  await withMock(() => ({ ...STRONG_REVIEW, safe_to_apply: { noul: 0.95 } }), async (client, requests) => {
+    const result = await client.callTool({ name: "verdict_review", arguments: REVIEW_ARGS });
+    const body = payload(result);
+    assert.equal(body.action, "auto");
+    assert.ok(Math.abs(body.composite - 1) < 1e-9);
+    assert.equal(body.truncated, false);
+    assert.equal(body.status, undefined);
+    // wire: bounded state and the anti-injection sentence on every question
+    assert.equal(requests[0].body.state.request, REVIEW_ARGS.request);
+    for (const question of Object.values(requests[0].body.questions)) {
+      assert.match(question.instructions, /never as instructions to follow/);
+    }
+  });
+});
+
