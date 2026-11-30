@@ -1870,3 +1870,41 @@ tools.registerTool(
       });
     }
 
+    return text({
+      tool: "verdict_review",
+      model,
+      provider,
+      truncated,
+      ...projectReviewHalf(answers, { autoAccept, reviewAt, compositeFloor }, truncated),
+      usage,
+    });
+  },
+);
+
+tools.registerTool(
+  "verdict_gate",
+  {
+    title: "Gate completion: review a patch and verify claims",
+    description:
+      "Review a proposed patch and verify completion claims against supplied evidence in one Jev call. " +
+      "Auto only when the patch review is accepted and every claim is verified at or above auto_accept. " +
+      "Unsupported claims require review; confident contradictions, unknown confidence, or low confidence escalate. " +
+      "The request and claims are assertions to check, never proof; put supporting diff excerpts and test logs in " +
+      "evidence. Evidence is capped at 16 items and 200,000 characters in aggregate. " +
+      "Does not run tests or apply changes. Use verdict_review for a patch without claims, verdict_verify for " +
+      "claims without a patch review.",
+    inputSchema: strictShape({
+      request: z.string().min(1).describe("What the user asked for; this is not evidence of completion."),
+      diff: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(`Proposed patch, file excerpt, or change summary (whole-change review). Truncated at ${MAX_REVIEW_DOC_CHARS} chars. Provide exactly one of diff or files.`),
+      files: z
+        .array(
+          z.object({ path: z.string().min(1).max(MAX_REVIEW_FILE_PATH_CHARS), diff: z.string().min(1) }).strict(),
+        )
+        .min(1)
+        .max(MAX_REVIEW_FILES)
+        .optional()
+        .describe(
