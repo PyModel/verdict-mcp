@@ -29,3 +29,27 @@ The packages version independently:
 - Fixes: patch.
 - `agent-tools` follows its own semver.
 
+The server depends on `@pymodel/verdict-mcp-agent-tools` with a caret range. Publish the
+transport library first when both change, so the server's dependency resolves.
+
+Update both `packages/*/package.json` and the root `package-lock.json` (an `npm install`
+refreshes the lock), then update [CHANGELOG.md](CHANGELOG.md).
+
+## Preflight
+
+```bash
+npm ci
+npm run typecheck
+npm test
+npm run pack:check
+```
+
+`pack:check` runs the build and prints both tarball contents. Confirm `dist/`, `README.md`,
+`LICENSE`, and `skills/` are present, and that no tests, sources, or secrets are included.
+
+## Publish
+
+```bash
+# Transport library first.
+npm publish -w @pymodel/verdict-mcp-agent-tools --access public
+
