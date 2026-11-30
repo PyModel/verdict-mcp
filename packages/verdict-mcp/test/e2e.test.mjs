@@ -60,3 +60,41 @@ test("lists the twelve tools", { skip: !hasEndpoint }, async () => {
   });
 });
 
+test("verdict_noul returns calibrated probabilities for propositions", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    const result = await client.callTool({
+      name: "verdict_noul",
+      arguments: {
+        propositions: ["Paris is the capital of France", "The moon is made entirely of cheese"],
+      },
+    });
+    assert.notEqual(result.isError, true);
+    const body = payload(result);
+    assert.equal(body.tool, "verdict_noul");
+    assert.equal(body.status, "ok");
+    assert.equal(body.results.length, 2);
+    assert.equal(body.results[0].label, "likely");
+    assert.ok(body.results[0].probability > 0.5);
+    assert.equal(body.results[1].label, "unlikely");
+    assert.ok(body.results[1].probability < 0.5);
+  });
+});
+
+test("verdict_classify routes support tickets and preserves external ids", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    const result = await client.callTool({
+      name: "verdict_classify",
+      arguments: {
+        items: [
+          { id: "refund", text: "I was charged twice. Please refund the duplicate payment." },
+          { id: "crash", text: "The application crashes on startup." },
+        ],
+        classes: [
+          { id: "billing", description: "Payments, invoicing, refunds, billing issues" },
+          { id: "technical", description: "Bugs, crashes, outages, software problems" },
+        ],
+        purpose: "Route support tickets",
+      },
+    });
+    const body = payload(result);
+    assert.equal(body.tool, "verdict_classify");
