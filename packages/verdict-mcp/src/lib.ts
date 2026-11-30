@@ -106,3 +106,36 @@ export function screenRecommendation(input: {
   return { action: "pass", reason: "no signals above thresholds" };
 }
 
+/** Turn the exists Noul into a document-level verdict (semantic-find cookbook thresholds). */
+export function existsVerdict(exists: number, found = 0.7, absent = 0.35): string {
+  if (exists >= found) return "answered";
+  return exists < absent ? "absent" : "partial";
+}
+
+/** Rank candidate ids by Choice probability, descending. Ties keep caller order. */
+export function rankCandidates<T extends { id: string }>(
+  candidates: T[],
+  probabilities: Record<string, number>,
+): Array<T & { probability: number }> {
+  return candidates
+    .map((candidate, index) => ({ candidate: { ...candidate, probability: probabilities[candidate.id] ?? 0 }, index }))
+    .sort((a, b) => b.candidate.probability - a.candidate.probability || a.index - b.index)
+    .map(({ candidate }) => candidate);
+}
+
+/** Max classes per verdict_classify call, bounded by the Choice option limit. */
+export const MAX_CLASSES = 250;
+
+/** Max items per verdict_classify call; each becomes one Choice question in one request. */
+export const MAX_ITEMS = 64;
+
+/** Item text cap; classification works on bounded excerpts, not whole documents. */
+export const MAX_ITEM_CHARS = 2000;
+
+/** Winner-to-runner-up gap; a lone probability has no runner-up, so its margin is 0. */
+export function marginOf(probabilities: Record<string, number> | undefined | null): number {
+  const ranked = Object.values(probabilities ?? {}).sort((a, b) => b - a);
+  if (ranked.length < 2) return 0;
+  return ranked[0] - ranked[1];
+}
+
