@@ -78,3 +78,38 @@ export const typesafe: BuiltinDriver = {
             // cancellation that never settles would stall past the caller's
             // abort. Backoff itself is abort-aware.
             void wire.body?.cancel().catch(() => {});
+            await sleep(backoffMs(wire.headers.get("retry-after"), attempt), signal);
+            continue;
+          }
+          if (!wire.ok) {
+            // Numeric status only; the response body never reaches the message.
+            throw Object.assign(new Error(`TypeSafe API HTTP ${wire.status} (response omitted)`), { status: wire.status });
+          }
+          try {
+            response = await wire.json();
+          } catch {
+            throw new Error("TypeSafe API request failed");
+          }
+          break;
+        }
+        const usage = response?.usage;
+        if (usage !== undefined && (typeof usage !== "object" || usage === null || Array.isArray(usage))) {
+          throw new Error("TypeSafe API invalid usage (response omitted)");
+        }
+        // Report the effective model the API answered with, not the alias we
+        // requested. Fall back to the alias only when the field is absent; a
+        // present-but-malformed value passes through so the shared
+        // invalid_model validation rejects it instead of masking it.
+        const effectiveModel = Object.hasOwn(response, "model") ? response.model : model;
+        return {
+          answers: response?.answers,
+          usage: {
+            input_tokens: usage && Object.hasOwn(usage, "input_tokens") ? usage.input_tokens as number : 0,
+            output_tokens: usage && Object.hasOwn(usage, "output_tokens") ? usage.output_tokens as number : 0,
+          },
+          model: effectiveModel as string,
+        };
+      },
+    };
+  },
+};
