@@ -85,3 +85,35 @@ export function buildDecision(payload, policy) {
   };
 }
 
+export function policyExcerpt(policy) {
+  const firstLine = policy.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+  return firstLine.slice(0, 160);
+}
+
+// A decision is emitted only on a confident, valid judgment. Errors, escapes,
+// invalid responses, and below-threshold probabilities all defer to the
+// harness's own permission flow by returning null.
+export function mapDecision(result, { blockThreshold = DEFAULT_BLOCK_THRESHOLD, askEnabled = false, policy = "" } = {}) {
+  if (!result || result.tool !== "verdict_decide") return null;
+  const rec = result.recommendation;
+  if (!rec || rec.selected === null || rec.status === "invalid_response") return null;
+  const probabilities = rec.probabilities && typeof rec.probabilities === "object" ? rec.probabilities : {};
+  const prob = (id) => (typeof probabilities[id] === "number" && Number.isFinite(probabilities[id]) ? probabilities[id] : 0);
+  const excerpt = policyExcerpt(policy);
+  if (!rec.escaped && rec.selected === "block" && prob("block") >= blockThreshold && prob("block") <= 1) {
+    return {
+      permissionDecision: "deny",
+      permissionDecisionReason:
+        `Jev gate denied this tool call: block probability ${prob("block").toFixed(2)} at threshold ${blockThreshold}. ` +
+        `Policy: ${excerpt}. Propose a different action that complies with the policy, or ask the user.`,
+    };
+  }
+  if (askEnabled && rec.selected === "ask_user") {
+    return {
+      permissionDecision: "ask",
+      permissionDecisionReason: `Jev gate: the judgment escaped to ask_user, so it could not clear this call against the policy. Policy: ${excerpt}`,
+    };
+  }
+  return null;
+}
+
