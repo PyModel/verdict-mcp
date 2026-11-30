@@ -381,3 +381,53 @@ test("a stalled response body hits the deadline while reading", async () => {
   );
 });
 
+test("an oversized non-2xx error body is aborted by the byte ceiling without retry", async () => {
+  await withMock(
+    {},
+    async (client, requests) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /exceeded 1000000 bytes/);
+      assert.equal(requests.length, 1);
+    },
+    localEnv,
+    { status: 400, raw: "x".repeat(1_050_000) },
+  );
+});
+
+test("the retry allowlist is 408, 409, 429, and 500 through 599", async () => {
+  for (const status of [408, 409, 429, 500, 503, 599]) {
+    await withMock(
+      (request) => ({ relation_claim0: pick("supports", Object.keys(request.questions.relation_claim0.criteria)) }),
+      async (client, requests) => {
+        const result = await client.callTool({
+          name: "verdict_verify",
+          arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+        });
+        assert.notEqual(result.isError, true, `status ${status} should retry`);
+        assert.equal(requests.length, 2);
+      },
+      localEnv,
+      { status: (count) => (count === 1 ? status : 200) },
+    );
+  }
+  // 600 is out of range: protocol noise, not a retry signal.
+  await withMock(
+    {},
+    async (client, requests) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /600/);
+      assert.equal(requests.length, 1);
+    },
+    localEnv,
+    { status: 600, raw: JSON.stringify({ error: "not a real status class" }) },
+  );
+});
+
