@@ -1509,3 +1509,45 @@ const fileScope = (index: number) => ` Judge only files[${index}], not the chang
 const fileSpecMatchScope =
   " Score that file against the part of the request it is responsible for; do not penalize it for requirements handled by other files.";
 
+// Slice a per-file answer set out of the flat answers record, restoring the
+// bare rubric keys projectReviewHalf reads.
+const fileAnswers = (answers: Record<string, any>, index: number): Record<string, any> =>
+  Object.fromEntries(
+    ["correctness", "spec_match", "test_gap", "blast_radius", "safe_to_apply"].map((key) => [key, answers[`file_${index}_${key}`]]),
+  );
+
+// Compose per-file projections into one whole-change result: auto only when
+// every file is auto (worstAction), composite is the file mean, safe_to_apply
+// the file minimum, reason codes merge in first-seen order, and limiting
+// names each file whose rubrics bound the decision. Nothing is re-judged or
+// averaged into invisibility: a weak file is visible as itself.
+function composePerFileReview(
+  files: Array<{ path: string; action: "auto" | "review" | "escalate"; composite: number | null; safe_to_apply: number | null; reason_codes: string[]; limiting_rubrics: string[]; status?: "invalid_response"; weights: Record<string, number>; thresholds: { auto_accept: number; review_at: number; composite_floor: number } }>,
+) {
+  const action = worstAction(files.map((file) => file.action));
+  const composite = files.every((file) => file.composite != null)
+    ? files.reduce((sum, file) => sum + (file.composite as number), 0) / files.length
+    : null;
+  const safeToApply = files.every((file) => file.safe_to_apply != null)
+    ? Math.min(...files.map((file) => file.safe_to_apply as number))
+    : null;
+  const reasonCodes: string[] = [];
+  for (const file of files) {
+    for (const code of file.reason_codes) if (!reasonCodes.includes(code) && code !== "accepted") reasonCodes.push(code);
+  }
+  if (action === "auto") reasonCodes.push("accepted");
+  const limiting = files
+    .filter((file) => file.limiting_rubrics.length > 0)
+    .map((file) => ({ file: file.path, rubrics: file.limiting_rubrics }));
+  return {
+    action,
+    composite,
+    safe_to_apply: safeToApply,
+    reason_codes: reasonCodes,
+    limiting,
+    ...(files.some((file) => file.status === "invalid_response") ? { status: "invalid_response" as const } : {}),
+    weights: files[0].weights,
+    thresholds: files[0].thresholds,
+  };
+}
+
