@@ -123,7 +123,32 @@ export async function serveHttp(factory: () => McpServer, env: NodeJS.ProcessEnv
     }
   });
 
-  await new Promise<void>((resolve) => server.listen(port, host, resolve));
+  await new Promise<void>((resolve, reject) => {
+    const onError = (error: NodeJS.ErrnoException) => {
+      server.off("listening", onListening);
+      const message =
+        error.code === "EADDRINUSE"
+          ? `port ${port} on ${host} is already in use; set PORT to a free port`
+          : `cannot listen on ${host}:${port}: ${error.message}`;
+      reject(new Error(message));
+    };
+    const onListening = () => {
+      server.off("error", onError);
+      resolve();
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    try {
+      server.listen(port, host);
+    } catch (error) {
+      server.off("error", onError);
+      server.off("listening", onListening);
+      reject(error);
+    }
+  });
+  // Errors after startup (for example EMFILE) must be logged, not thrown as an
+  // unhandled 'error' event that takes the process down.
+  server.on("error", logError);
   const { port: bound, address: boundAddress } = server.address() as AddressInfo;
   // "localhost" must actually resolve to loopback; a poisoned resolver must not
   // silently turn a loopback bind into a public one.
@@ -131,7 +156,24 @@ export async function serveHttp(factory: () => McpServer, env: NodeJS.ProcessEnv
     server.close();
     throw new Error(`HOST ${host} resolved to non-loopback ${boundAddress}; refusing to serve`);
   }
-  const shutdown = () => server.close(() => process.exit(0));
+  let shuttingDown = false;
+  const shutdown = () => {
+    // A second signal means the operator is done waiting: drop the remaining
+    // connections instead of extending the grace period.
+    if (shuttingDown) {
+      server.closeAllConnections();
+      process.exit(1);
+    }
+    shuttingDown = true;
+    server.close(() => process.exit(0));
+    // server.close() closes idle sockets but waits forever for an active
+    // request. Give in-flight work a bounded grace period, then force it down.
+    const force = setTimeout(() => {
+      server.closeAllConnections();
+      process.exit(0);
+    }, 5_000);
+    force.unref();
+  };
   process.once("SIGTERM", shutdown);
   process.once("SIGINT", shutdown);
   return { server, url: `http://${host.includes(":") ? `[${host}]` : host}:${bound}/mcp` };

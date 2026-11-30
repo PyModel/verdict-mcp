@@ -1,4 +1,4 @@
-import { request } from "node:http";
+import { Agent, request } from "node:http";
 import { connect } from "node:net";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -25,7 +25,11 @@ async function startHttp(env) {
     });
     child.once("exit", (code) => reject(new Error(`server exited ${code}: ${stderr}`)));
   });
-  return { url, stop: async () => { child.kill("SIGTERM"); await once(child, "exit"); } };
+  return {
+    url,
+    stop: async () => { child.kill("SIGTERM"); await once(child, "exit"); },
+    kill: () => child.kill("SIGKILL"),
+  };
 }
 
 async function listTools(url, versionNegotiation) {
@@ -263,4 +267,45 @@ test("--http refuses VERDICT_MCP_PATH_TOKEN=1 without VERDICT_MCP_AUTH_TOKEN", {
   t.after(() => child.kill("SIGKILL"));
   const [code] = await once(child, "exit");
   assert.notEqual(code, 0);
+});
+
+test("--http force-closes an active request on SIGTERM", { timeout: 15_000 }, async (t) => {
+  const { url, stop, kill } = await startHttp({});
+  t.after(() => kill());
+  const socket = connect({ host: "127.0.0.1", port: url.port });
+  t.after(() => socket.destroy());
+  socket.on("error", () => {});
+  await once(socket, "connect");
+  // An unfinished body keeps the connection active: server.close() alone waits
+  // for it forever, so the force-close timer is what ends the process.
+  socket.write(
+    "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{",
+  );
+  const started = Date.now();
+  await stop();
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed < 8_000, `SIGTERM took ${elapsed}ms with an active request`);
+});
+
+test("--http reports a taken port instead of crashing", { timeout: 10_000 }, async () => {
+  const first = await startHttp({});
+  try {
+    const child = spawn(process.execPath, [serverPath, "--http"], {
+      env: {
+        PATH: process.env.PATH,
+        JEV_API_BASE_URL: "http://127.0.0.1:1",
+        HOST: "127.0.0.1",
+        PORT: first.url.port,
+      },
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    const [code] = await once(child, "close");
+    assert.notEqual(code, 0);
+    assert.match(stderr, /is already in use; set PORT to a free port/);
+  } finally {
+    await first.stop();
+  }
 });
