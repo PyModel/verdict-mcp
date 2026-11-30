@@ -2092,3 +2092,37 @@ for (const confidence of [undefined, null, 0]) {
     }
   });
 }
+test("verdict_verify accepts tied argmax and optional missing source answers for multiple evidence", async () => {
+  await checkAnswer("verdict_verify", { ...VERIFY_ARGS, evidence: [{ id: "a", text: "A" }, { id: "b", text: "B" }] }, {
+    relation_claim0: { choice: "supports", confidence: 1, probabilities: { supports: 0.5, contradicts: 0.5, says_nothing: 0 } },
+  }, (body) => {
+    assert.equal(body.results[0].verdict, "verified");
+    assert.equal(body.results[0].supporting_evidence, null);
+  });
+});
+test("tools fail closed individually when a valid envelope omits their answers", async () => {
+  await checkAnswer("verdict_screen", SCREEN_ARGS, {}, invalidScreen);
+  await checkAnswer("verdict_find", FIND_ARGS, {}, invalidFind);
+  await checkAnswer("verdict_verify", VERIFY_ARGS, {}, (body) => invalidClaim(body.results[0]));
+});
+
+const TWO_EVIDENCE = [{ id: "a", text: "A" }, { id: "b", text: "B" }];
+const SOURCE_KEYS = ["a", "b", "none"];
+test("verdict_verify validates source answers against supplied evidence ids", async () => {
+  const relation = pick("supports", RELATION_KEYS);
+  await checkAnswer("verdict_verify", { ...VERIFY_ARGS, evidence: TWO_EVIDENCE }, {
+    relation_claim0: relation, source_claim0: pick("a", SOURCE_KEYS),
+  }, (body) => {
+    assert.equal(body.results[0].verdict, "verified");
+    assert.equal(body.results[0].supporting_evidence, "a");
+  });
+  await checkAnswer("verdict_verify", { ...VERIFY_ARGS, evidence: TWO_EVIDENCE }, {
+    relation_claim0: relation, source_claim0: pick("none", SOURCE_KEYS),
+  }, (body) => {
+    assert.equal(body.results[0].verdict, "verified");
+    assert.equal(body.results[0].supporting_evidence, null);
+  });
+  const BAD_SOURCES = [
+    undefined, null, "a", {}, [],
+    { choice: "a" },
+    { choice: "alien", probabilities: { a: 1, b: 0, none: 0 } },
