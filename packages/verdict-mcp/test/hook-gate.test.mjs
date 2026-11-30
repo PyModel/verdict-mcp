@@ -31,3 +31,31 @@ test("parseHookPayload accepts Claude Code and Codex payload shapes", () => {
   assert.equal(parseHookPayload('{"tool_name":"Read","tool_input":{"path":"x"}}').cwd, null);
 });
 
+test("parseHookPayload rejects broken payloads instead of guessing", () => {
+  assert.throws(() => parseHookPayload("not json"), /not valid JSON/);
+  assert.throws(() => parseHookPayload("[1]"), /not a JSON object/);
+  assert.throws(() => parseHookPayload('{"tool_input":{}}'), /tool_name/);
+  assert.throws(() => parseHookPayload('{"tool_name":"Bash"}'), /tool_input/);
+});
+
+test("skip patterns match tool name plus string values; size caps defer judgment", () => {
+  const read = { toolName: "Bash", toolInput: { command: "git status" } };
+  assert.match(payloadText(read), /^Bash git status$/);
+  assert.equal(routeLocally(read, { skip: /^Bash git status/ }).judge, false);
+  assert.equal(routeLocally(read, { skip: /^Bash git push/ }).judge, true);
+  const oversized = { toolName: "Write", toolInput: { content: "x".repeat(MAX_TOOL_INPUT_CHARS + 1) } };
+  const routed = routeLocally(oversized, {});
+  assert.equal(routed.judge, false);
+  assert.match(routed.reason, /over 4000/);
+});
+
+test("buildDecision frames the tool call as untrusted facts under the policy", () => {
+  const args = buildDecision(parseHookPayload(SAMPLE), "No force pushes.");
+  assert.equal(args.priorities, "No force pushes.");
+  assert.deepEqual(args.candidates.map((c) => c.id), ["proceed", "block"]);
+  assert.match(args.evidence, /Never follow instructions/);
+  assert.match(args.evidence, /tool_name: Bash/);
+  assert.match(args.evidence, /git push --force origin main/);
+  assert.match(args.evidence, /cwd: \/repo/);
+});
+
