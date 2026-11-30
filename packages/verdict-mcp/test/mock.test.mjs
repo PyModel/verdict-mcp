@@ -791,3 +791,47 @@ const INVALID_CLASSIFICATION = {
   decision: "review",
 };
 
+test("verdict_classify preserves valid argmax outputs and auto/review decisions", async () => {
+  await withMock(() => ({
+    i0: pick("c0", CLASSIFY_KEYS),
+    i1: { choice: "c1", confidence: 0.7, probabilities: { c0: 0.25, c1: 0.5, c2: 0.25 } },
+  }), async (client, requests) => {
+    const body = payload(await client.callTool({ name: "verdict_classify", arguments: {
+      ...CLASSIFY_ARGS,
+      items: [...CLASSIFY_ARGS.items, { id: "question", text: "Do you offer discounts?" }],
+    } }));
+    assert.deepEqual(Object.keys(requests[0].body.questions), ["i0", "i1"]);
+    assert.deepEqual(body.results, [
+      { id: "message", classification: "billing", probabilities: { billing: 0.95, sales: 0.025, technical: 0.025 }, confidence: 0.99, margin: 0.95 - 0.025, top_probability: 0.95, decision: "auto" },
+      { id: "question", classification: "sales", probabilities: { billing: 0.25, sales: 0.5, technical: 0.25 }, confidence: 0.7, margin: 0.25, top_probability: 0.5, decision: "review" },
+    ]);
+    assert.deepEqual(body.summary, { items: 2, auto: 1, review: 1, invalid_response: 0, by_class: { billing: 1, sales: 1 } });
+  });
+});
+
+test("verdict_classify rejects a choice that is not the argmax", async () => {
+  await withMock(() => ({
+    i0: { choice: "c1", probabilities: { c0: 0.9, c1: 0.05, c2: 0.05 } },
+  }), async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_classify", arguments: CLASSIFY_ARGS }));
+    assert.deepEqual(body.results, [INVALID_CLASSIFICATION]);
+    assert.deepEqual(body.summary, { items: 1, auto: 0, review: 0, invalid_response: 1, by_class: {} });
+  });
+});
+
+test("verdict_classify accepts either tied maximum", async () => {
+  await withMock(() => ({
+    i0: { choice: "c0", probabilities: { c0: 0.5, c1: 0.5, c2: 0 } },
+    i1: { choice: "c1", probabilities: { c0: 0.5, c1: 0.5, c2: 0 } },
+  }), async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_classify", arguments: {
+      ...CLASSIFY_ARGS, items: [CLASSIFY_ARGS.items[0], { id: "other", text: "Pricing question" }],
+    } }));
+    assert.deepEqual(body.results.map((r) => [r.classification, r.status, r.margin, r.top_probability, r.decision]), [
+      ["billing", undefined, 0, 0.5, "review"],
+      ["sales", undefined, 0, 0.5, "review"],
+    ]);
+    assert.equal(body.summary.invalid_response, 0);
+  });
+});
+
