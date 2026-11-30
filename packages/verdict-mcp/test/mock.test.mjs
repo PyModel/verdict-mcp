@@ -1586,3 +1586,43 @@ test("verdict_gate accepts only when review passes and every claim verifies", as
   });
 });
 
+test("verdict_gate escalates on a confidently contradicted claim", async () => {
+  await withMock(() => ({
+    ...STRONG_REVIEW,
+    safe_to_apply: { noul: 0.95 },
+    claim_0: pick("contradicted", CLAIM_KEYS),
+  }), async (client) => {
+    const result = await client.callTool({ name: "verdict_gate", arguments: GATE_ARGS });
+    const body = payload(result);
+    assert.equal(body.action, "escalate");
+    assert.ok(body.reason_codes.includes("claims_contradicted"));
+    assert.equal(body.verification.summary.contradicted, 1);
+  });
+});
+
+test("verdict_gate marks invalid claim answers as invalid_response and escalates", async () => {
+  await withMock(() => ({
+    ...STRONG_REVIEW,
+    safe_to_apply: { noul: 0.95 },
+    claim_0: { choice: "definitely", confidence: 0.99, probabilities: { definitely: 1 } },
+  }), async (client) => {
+    const result = await client.callTool({ name: "verdict_gate", arguments: GATE_ARGS });
+    const body = payload(result);
+    assert.equal(body.action, "escalate");
+    assert.ok(body.reason_codes.includes("invalid_response"));
+    assert.equal(body.verification.summary.invalid_response, 1);
+    assert.equal(body.verification.results[0].verdict, null);
+  });
+});
+
+test("verdict_gate rejects evidence with no non-empty text before calling Jev", async () => {
+  await withMock(() => ({}), async (client, requests) => {
+    const result = await client.callTool({
+      name: "verdict_gate",
+      arguments: { ...GATE_ARGS, evidence: [{ id: "blank", text: "   " }] },
+    });
+    assert.equal(result.isError, true);
+    assert.equal(requests.length, 0);
+  });
+});
+
