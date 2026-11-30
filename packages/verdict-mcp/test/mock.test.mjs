@@ -1809,3 +1809,42 @@ const FIND_ARGS = {
   ],
 };
 
+test("verdict_screen invalid_response when answers are missing instead of defaulting to pass", async () => {
+  await withMock(() => ({}), async (client) => {
+    const result = await client.callTool({ name: "verdict_screen", arguments: SCREEN_ARGS });
+    const body = payload(result);
+    assert.equal(body.status, "invalid_response");
+    assert.notEqual(body.recommendation.action, "pass");
+    assert.equal(body.recommendation.action, "review");
+    assert.equal(body.probabilities.injection, null);
+  });
+});
+
+test("verdict_screen still passes on complete benign answers", async () => {
+  await withMock(() => ({ injection: { noul: 0.02 }, substance: { noul: 0.9 }, relevance: { noul: 0.9 } }), async (client) => {
+    const result = await client.callTool({ name: "verdict_screen", arguments: SCREEN_ARGS });
+    const body = payload(result);
+    assert.equal(body.status, undefined);
+    assert.equal(body.recommendation.action, "pass");
+    assert.equal(body.probabilities.injection, 0.02);
+    assertWireResult(result, {
+      tool: "verdict_screen", model: "jev-latest", provider: "local",
+      probabilities: { injection: 0.02, substance: 0.9, relevance: 0.9 },
+      thresholds: { block_at: 0.75, review_at: 0.25 },
+      recommendation: { action: "pass", reason: "no signals above thresholds" },
+      usage: { input_tokens: 10, output_tokens: 10 },
+    });
+  });
+});
+
+test("verdict_find invalid_response when exists or best answers are missing", async () => {
+  await withMock(() => ({}), async (client) => {
+    const result = await client.callTool({ name: "verdict_find", arguments: FIND_ARGS });
+    const body = payload(result);
+    assert.equal(body.status, "invalid_response");
+    assert.equal(body.exists, null);
+    assert.deepEqual(body.top, []);
+    assert.equal(body.exists_verdict, null);
+  });
+});
+
