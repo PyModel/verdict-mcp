@@ -293,3 +293,46 @@ test("verdict_compare detects contradiction and per-aspect agreement", { skip: !
   });
 });
 
+test("verdict_extract picks the right regex candidate verbatim", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    const result = await client.callTool({
+      name: "verdict_extract",
+      arguments: {
+        document:
+          "Starter is $9/mo. Pro is $29/mo. Enterprise: contact sales. " +
+          "Version 3.2.1 released 2024-06-01. The early-bird launch price for Pro was $19/mo.",
+        fields: [
+          { id: "price_pro", pattern: "\\$\\d+", description: "The current monthly price of the Pro plan in US dollars" },
+          { id: "version", pattern: "\\d+\\.\\d+\\.\\d+", description: "The release version number of the software" },
+          { id: "sla_hours", pattern: "\\d+ hour", description: "Support response time in hours" },
+        ],
+      },
+    });
+    const body = payload(result);
+    assert.equal(body.tool, "verdict_extract");
+    const byId = Object.fromEntries(body.results.map((r) => [r.id, r]));
+    assert.equal(byId.price_pro.value, "$29");
+    assert.equal(byId.version.value, "3.2.1");
+    assert.equal(byId.sla_hours.status, "not_found");
+    assert.equal(byId.sla_hours.reason, "no_regex_matches");
+    assert.ok(body.summary.extracted >= 2);
+  });
+});
+
+test("verdict_extract survives a catastrophic-backtracking regex", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    const result = await client.callTool({
+      name: "verdict_extract",
+      arguments: {
+        document: "a".repeat(40000) + " end",
+        fields: [{ id: "doomed", pattern: "(a+)+$", description: "Matches trailing a-runs (quadratic)" }],
+      },
+    });
+    const body = payload(result);
+    assert.equal(body.tool, "verdict_extract");
+    assert.equal(body.results[0].status, "invalid_pattern");
+    assert.match(body.results[0].reason, /timed out/);
+    assert.equal(body.usage, null); // the model was never called
+  });
+});
+
