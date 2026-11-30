@@ -196,3 +196,36 @@ export const local: BuiltinDriver = {
           }
           let body: unknown;
           try {
+            body = JSON.parse(bodyText);
+          } catch {
+            body = null;
+          }
+          const invalid = (why: string) => new Error(`Jev endpoint returned an invalid response: ${why}`);
+          if (!record(body)) throw invalid("expected a JSON object.");
+          if (!record(body.answers)) throw invalid("expected an answers object.");
+          let inputTokens = 0;
+          let outputTokens = 0;
+          if (body.usage !== undefined && body.usage !== null) {
+            const tokenCount = (value: unknown): value is number =>
+              typeof value === "number" && Number.isFinite(value) && value >= 0;
+            if (!record(body.usage) || !tokenCount(body.usage.input_tokens) || !tokenCount(body.usage.output_tokens)) {
+              throw invalid("usage must report finite non-negative input_tokens and output_tokens.");
+            }
+            inputTokens = body.usage.input_tokens;
+            outputTokens = body.usage.output_tokens;
+          }
+          if (body.model !== undefined && body.model !== null && typeof body.model !== "string") {
+            throw invalid("model must be absent or a string.");
+          }
+          return {
+            answers: body.answers,
+            usage: { input_tokens: inputTokens, output_tokens: outputTokens },
+            model: typeof body.model === "string" ? body.model : model,
+          };
+        } finally {
+          deadline.dispose();
+        }
+      },
+    };
+  },
+};
