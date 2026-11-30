@@ -1771,3 +1771,57 @@ tools.registerTool(
         .min(0)
         .max(1)
         .optional()
+        .describe("safe_to_apply and min score confidence at or above this may stand automatically. Default 0.8."),
+      review_at: z
+        .number()
+        .min(0)
+        .max(1)
+        .optional()
+        .describe("Min score confidence or safe_to_apply below this escalates. Must be <= auto_accept. Default min(0.5, auto_accept)."),
+      composite_floor: z
+        .number()
+        .min(0)
+        .max(1)
+        .optional()
+        .describe("Weighted composite at or above this is required for auto. Default 0.7."),
+    }),
+  },
+  async ({ request, diff, files, tests, auto_accept, review_at, composite_floor }, ctx) => {
+    const { autoAccept, reviewAt } = resolvePolicyThresholds(auto_accept ?? 0.8, review_at);
+    const compositeFloor = composite_floor ?? DEFAULT_COMPOSITE_FLOOR;
+    if (Boolean(diff) === Boolean(files)) {
+      return {
+        ...text({
+          tool: "verdict_review",
+          error: "provide exactly one of diff (whole-change review) or files (per-file review).",
+        }),
+        isError: true,
+      };
+    }
+    const perFile = files ?? null;
+    if (perFile) {
+      // Combined-state budget: request + tests + every file diff together, so
+      // one request stays comfortably inside Jev's documented state limits.
+      const stateChars =
+        request.length +
+        (tests?.length ?? 0) +
+        perFile.reduce((sum, file) => sum + file.diff.length, 0);
+      if (stateChars > MAX_REVIEW_FILES_TOTAL_CHARS) {
+        return {
+          ...text({
+            tool: "verdict_review",
+            error: `request, tests, and files together exceed the ${MAX_REVIEW_FILES_TOTAL_CHARS.toLocaleString("en-US")}-character combined budget; split the review or trim the inputs.`,
+          }),
+          isError: true,
+        };
+      }
+    }
+    // Truncation is per-file: a file's projection is demoted only for its own
+    // truncated diff (plus the shared request/tests context); an intact file
+    // is never marked incomplete for a fat sibling.
+    const contextTruncated =
+      request.length > MAX_REVIEW_DOC_CHARS || (tests?.length ?? 0) > MAX_REVIEW_DOC_CHARS;
+    const truncated =
+      contextTruncated ||
+      (perFile ? perFile.some((file) => file.diff.length > MAX_REVIEW_DOC_CHARS) : diff!.length > MAX_REVIEW_DOC_CHARS);
+
