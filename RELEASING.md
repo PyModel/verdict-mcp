@@ -53,3 +53,37 @@ npm run pack:check
 # Transport library first.
 npm publish -w @pymodel/verdict-mcp-agent-tools --access public
 
+# Then the server.
+npm publish -w @pymodel/verdict-mcp --access public
+```
+
+Add `--otp <code>` if npm prompts for a one-time password. From a supported CI provider you
+can add `--provenance` to attach a signed build attestation; local publishes do not have
+provenance.
+
+Verify:
+
+```bash
+npm view @pymodel/verdict-mcp version
+npm view @pymodel/verdict-mcp-agent-tools version
+npx -y @pymodel/verdict-mcp --version
+```
+
+## Tag and release
+
+```bash
+git tag -a v0.15.0 -m "v0.15.0"
+git push origin v0.15.0
+gh release create v0.15.0 --generate-notes --title "v0.15.0"
+```
+
+Use the server version for the repository tag. If only `agent-tools` changed, tag
+`agent-tools-vX.Y.Z` instead and say so in the release notes.
+
+## Rollback
+
+npm does not allow republishing a version. If a release is broken:
+
+1. Deprecate it: `npm deprecate @pymodel/verdict-mcp@0.15.0 "Broken release; use 0.15.1"`.
+2. Publish a patch with the fix.
+3. Do not delete the tag; add a corrected release note.
