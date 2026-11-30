@@ -330,3 +330,37 @@ test("Vercel zero data retention is opt-in via JEV_VERCEL_ZERO_DATA_RETENTION", 
     );
     assert.equal(calls, 0);
     let fetches = 0;
+    await withFetch(async () => { fetches++; return Response.json(result); }, async () => {
+      const rejectedResult = await ask(input, { env: { AI_GATEWAY_API_KEY: "ai-secret", JEV_PROVIDER: "vercel", JEV_VERCEL_ZERO_DATA_RETENTION: value } });
+      assert.deepEqual(rejectedResult, { ok: false, code: "configuration_error", message: "JEV_VERCEL_ZERO_DATA_RETENTION must be unset, empty, 0, false, 1, or true." });
+    });
+    assert.equal(fetches, 0);
+  }
+  const repeated = [];
+  const transport = createVercelDriver(async (args) => { repeated.push(args.providerOptions); return result; }).create({ AI_GATEWAY_API_KEY: "ai-secret", JEV_VERCEL_ZERO_DATA_RETENTION: "true" });
+  await askJev(transport, input);
+  await askJev(transport, input);
+  assert.deepEqual(repeated, [{ gateway: { zeroDataRetention: true } }, { gateway: { zeroDataRetention: true } }]);
+  for (const env of [
+    { TYPESAFE_API_KEY: "ts-secret", JEV_VERCEL_ZERO_DATA_RETENTION: "yes" },
+    { OPENROUTER_API_KEY: "sk-or-secret", JEV_VERCEL_ZERO_DATA_RETENTION: "yes" },
+    { CLOUDFLARE_API_TOKEN: "cf-secret", CLOUDFLARE_ACCOUNT_ID: "account", JEV_VERCEL_ZERO_DATA_RETENTION: "yes" },
+  ]) assert.notEqual(resolveTransport(env).name, "vercel");
+  const bodies = [];
+  await withFetch(async (url, init) => { bodies.push(JSON.parse(init.body)); return Response.json(result); }, async () => {
+    await ask(input, { env: { AI_GATEWAY_API_KEY: "ai-secret", JEV_VERCEL_ZERO_DATA_RETENTION: "1" } });
+    await ask(input, { env: { AI_GATEWAY_API_KEY: "ai-secret" } });
+  });
+  assert.deepEqual(bodies[0].providerOptions, { gateway: { zeroDataRetention: true } });
+  assert.equal("providerOptions" in bodies[1], false);
+  const zdrFailures = [];
+  await withFetch(async (url, init) => {
+    zdrFailures.push(JSON.parse(init.body));
+    return Response.json({ error: "body-secret", type: "no_providers_available" }, { status: 400 });
+  }, async () => {
+    rejected(await ask(input, { env: { AI_GATEWAY_API_KEY: "ai-secret", JEV_PROVIDER: "vercel", JEV_VERCEL_ZERO_DATA_RETENTION: "1" } }), "request_failed", /request failed/);
+  });
+  assert.equal(zdrFailures.length, 1);
+  assert.deepEqual(zdrFailures[0].providerOptions, { gateway: { zeroDataRetention: true } });
+});
+
