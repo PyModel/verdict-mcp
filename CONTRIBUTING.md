@@ -104,3 +104,39 @@ fix(http): reject path tokens with reserved characters
 docs(skill): clarify verdict_gate evidence separation
 ```
 
+Keep the subject imperative and under 72 characters. Explain the *why* in the body when the
+change is not obvious. One logical change per commit; avoid drive-by formatting.
+
+## Pull requests
+
+A pull request should:
+
+- describe the problem and the chosen behavior, not only the diff;
+- link the issue it resolves, when one exists;
+- include tests and documentation for behavior changes;
+- pass `npm run typecheck`, `npm test`, and `npm run pack:check`;
+- avoid unrequested refactors and unrelated dependency updates;
+- contain no secrets or customer data.
+
+Maintainers may ask for a smaller diff, additional failure-case tests, or a design note
+before merging. Do not take review comments as approval to expand scope.
+
+## Adding or changing a tool
+
+1. Define the input schema and every limit in `src/lib.ts`.
+2. Build questions with the existing builders; keep untrusted text in `state`.
+3. Validate each answer independently, so one bad answer cannot invalidate valid siblings.
+4. Add the tool to the server registration and the skill's `includeTools`.
+5. Document arguments, output shape, limits, and failure modes in
+   `skills/verdict/reference/tools.md`.
+6. Add offline tests for the happy path, malformed answers, and every cap.
+7. Update the tool table in both READMEs.
+
+## Security
+
+Do not open a public issue for a vulnerability. Follow [SECURITY.md](SECURITY.md).
+
+## License
+
+By contributing, you agree that your contribution is licensed under the MIT License in
+[LICENSE](LICENSE).
