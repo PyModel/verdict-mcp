@@ -1194,3 +1194,42 @@ test("verdict_audit passes clean values and sends the per-record battery in one 
   });
 });
 
+test("verdict_audit escalates on a fabricated value without diluting clean siblings", async () => {
+  await withMock((request) => {
+    const answers = {};
+    for (const [i, record] of AUDIT_ARGS.records.entries()) {
+      if (record.value.trim() === "") answers[`absence_${i}`] = { noul: 0.02 };
+      else for (const name of AUDIT_CHECK_NAMES) answers[`check_${i}_${name}`] = { noul: 0.02 };
+    }
+    answers.check_0_hallucinated = { noul: 0.93 };
+    return answers;
+  }, async (client) => {
+    const result = await client.callTool({ name: "verdict_audit", arguments: AUDIT_ARGS });
+    const body = payload(result);
+    assert.equal(body.action, "escalate");
+    assert.equal(body.summary.flagged, 1);
+    assert.equal(body.records[0].action, "wrong");
+    assert.equal(body.records[0].p_wrong, 0.93);
+    // The clean sibling stays ok: the gate is the max, never a mean.
+    assert.equal(body.records[1].action, "ok");
+  });
+});
+
+test("verdict_audit asks only the omission question for an empty value", async () => {
+  await withMock(() => ({
+    absence_0: { noul: 0.88 },
+  }), async (client, requests) => {
+    const result = await client.callTool({
+      name: "verdict_audit",
+      arguments: { ...AUDIT_ARGS, records: [{ id: "total", request: "The invoice total amount", value: "" }] },
+    });
+    const body = payload(result);
+    assert.equal(Object.hasOwn(requests[0].body.questions, "check_0_hallucinated"), false);
+    assert.ok(Object.hasOwn(requests[0].body.questions, "absence_0"));
+    assert.match(requests[0].body.questions.absence_0.instructions, /is empty/);
+    assert.equal(body.records[0].action, "wrong");
+    assert.deepEqual(body.records[0].checks, { absence: 0.88 });
+    assert.equal(body.action, "escalate");
+  });
+});
+
