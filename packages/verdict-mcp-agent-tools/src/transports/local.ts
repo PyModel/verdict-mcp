@@ -120,3 +120,46 @@ async function readBodyBounded(response: Response, deadline: Deadline, timeoutMs
   return new TextDecoder().decode(bytes);
 }
 
+async function fetchWithResilience(
+  url: string,
+  init: RequestInit,
+  deadline: Deadline,
+  timeoutMs: number,
+  maxAttempts: number,
+): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    let response: Response;
+    try {
+      response = await fetch(url, { ...init, signal: deadline.signal });
+    } catch (error) {
+      if (deadline.timedOut()) {
+        throw new Error(`Jev request exceeded the ${timeoutMs}ms deadline.`);
+      }
+      throw error;
+    }
+    if (isRetryableStatus(response.status) && attempt < maxAttempts) {
+      await response.body?.cancel().catch(() => {});
+      await backoffDelay(attempt, deadline, timeoutMs);
+      continue;
+    }
+    return response;
+  }
+}
+
+function assertEndpoint(env: Record<string, string | undefined>): string {
+  const raw = env.JEV_API_BASE_URL?.trim();
+  if (!raw) {
+    throw new Error("JEV_API_BASE_URL is not set; point it at your local Jev-compatible endpoint.");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error("JEV_API_BASE_URL must be an absolute http(s) URL.");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("JEV_API_BASE_URL must be an absolute http(s) URL.");
+  }
+  return raw;
+}
+
