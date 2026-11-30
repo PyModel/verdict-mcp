@@ -757,3 +757,37 @@ function assertWireResult(result, expected) {
   assert.equal(block.text, JSON.stringify(expected, null, 2));
 }
 
+function payload(result) {
+  const block = result.content?.find((b) => b.type === "text");
+  assert.ok(block, "tool returned no text content");
+  return JSON.parse(block.text);
+}
+
+// A Choice distribution over n candidate keys that picks key at full margin.
+function pick(choiceKey, keys) {
+  const rest = keys.filter((k) => k !== choiceKey);
+  const probabilities = { [choiceKey]: 0.95 };
+  rest.forEach((k) => (probabilities[k] = 0.05 / rest.length));
+  return { choice: choiceKey, confidence: 0.99, probabilities };
+}
+
+// verdict_classify: independent item validation and unchanged valid output.
+const CLASSIFY_ARGS = {
+  items: [{ id: "message", text: "I was charged twice." }],
+  classes: [
+    { id: "billing", description: "Payments and refunds" },
+    { id: "sales", description: "Pricing and discounts" },
+    { id: "technical", description: "Technical support" },
+  ],
+};
+const CLASSIFY_KEYS = ["c0", "c1", "c2"];
+const INVALID_CLASSIFICATION = {
+  id: "message",
+  status: "invalid_response",
+  classification: null,
+  probabilities: null,
+  confidence: null,
+  margin: null,
+  decision: "review",
+};
+
