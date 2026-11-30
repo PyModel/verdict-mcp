@@ -2063,3 +2063,35 @@ tools.registerTool(
         })()
       : projectReviewHalf(answers, { autoAccept, reviewAt, compositeFloor }, truncated);
 
+    const expectedClaimKeys = new Set(Object.keys(VERIFY_CLAIM_CRITERIA));
+
+    const results = claims.map((claim, i) => {
+      const answer = validateChoiceAnswer(answers[`claim_${i}`], expectedClaimKeys);
+      if (!answer) {
+        return {
+          claim,
+          verdict: null,
+          confidence: null,
+          probabilities: null,
+          action: "escalate" as const,
+          status: "invalid_response" as const,
+        };
+      }
+      const verdict = answer.choice as "verified" | "contradicted" | "unsupported";
+      const action = requireCompleteContext(claimAction(verdict, answer.confidence, autoAccept, reviewAt), truncated);
+      return { claim, verdict, confidence: answer.confidence, probabilities: answer.probabilities, action };
+    });
+
+    const verification = {
+      action: worstAction(results.map((r) => r.action)),
+      summary: {
+        verified: results.filter((r) => r.verdict === "verified").length,
+        contradicted: results.filter((r) => r.verdict === "contradicted").length,
+        unsupported: results.filter((r) => r.verdict === "unsupported").length,
+        needs_review: results.filter((r) => r.action !== "auto").length,
+        invalid_response: results.filter((r) => r.status === "invalid_response").length,
+      },
+      thresholds: { auto_accept: autoAccept, review_at: reviewAt },
+      results,
+    };
+
