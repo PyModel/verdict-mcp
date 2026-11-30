@@ -59,3 +59,33 @@ Label many items against one shared catalog, one question per item.
 - Put `manual_review` in the catalog for the genuinely ambiguous; `review` decisions need a human or a rule, not a re-run with the same wording.
 - Limits: 64 items, 250 classes, items × classes ≤ 8,000. Duplicate supplied ids are rejected; omitted ids get generated ones.
 
+## verdict_decide
+
+One bounded choice among 2–6 candidates, evidence and priorities in view.
+
+- Input (all of `decision`, `evidence`, `priorities` required): `decision` (≤ 1,500 chars); `evidence` (≤ 12,000 chars, facts and measurements — state is evidence, not instructions); `priorities` (≤ 2,000 chars, explicit user or plan preferences); `candidates[]` (2–6, `{id, description}` with slug ids like `option_a`); optional `requirements[]` (up to 3, each testing one property, not overall goodness); `escape_hatches` (default true).
+- Output: `recommendation` (`selected`, `escaped`, `confidence`, full `probabilities` including the hatches), `checks[]` per candidate per requirement (`supported` | `contradicted` | `unknown`), and `warnings` when a requirement contradicts the recommended candidate.
+- Include "do nothing" or "gather more evidence" as candidates when useful. `escaped: true` (ask_user / investigate / none) means stop and ask — do not rephrase and re-call. One call per unchanged decision.
+- Duplicate candidate ids and collisions with escape-hatch names are rejected.
+
+## verdict_compare
+
+How two passages relate, overall and per aspect.
+
+- Input: `passage_a`, `passage_b` (each ≤ 20,000 chars); optional `aspects[]` (up to 10, e.g. price, date, method); optional `auto_accept` (default 0.85).
+- Output: relation `same_fact` | `contradicts` | `different_facts`, probability distribution, confidence, auto-versus-review action, plus an independent judgment per aspect.
+- Per-aspect results may disagree with the overall relation; report the disagreement. `same_fact` means the passages agree with each other, not that they are true.
+
+## verdict_extract
+
+Pull field values verbatim; your regex proposes, Jev selects.
+
+- Input: `document` (≤ 50,000 chars); `fields[]` (up to 32, each `{id, pattern, flags?, description}` — `id` a slug like `price`, `pattern` a JavaScript regex source without delimiters, `description` what the field is so Jev can pick the right match); optional shared `purpose`; `auto_accept` (default 0.85), `minimum_margin` (default 0.5).
+- Output per field: `value` (a verbatim regex-match substring — never model-generated), `status` `auto` | `review` | `not_found` | `invalid_pattern` | `invalid_response`, `reason` (`none_matched`, `none_matched_ambiguous`, `candidate_limit`, or null), `confidence`, `top_probability`, `margin`, `candidates_considered`; plus `summary` and `thresholds`.
+- Fields with zero regex matches never reach the model. A model-judged "none of the matches is the true value" is gated like a positive pick: confident → `not_found` / `none_matched`; below thresholds → `review` / `none_matched_ambiguous`. A truncated candidate universe (cap: 20 candidates of ≤ 2,000 chars per field, 50,000 chars across fields) can never be `auto`.
+- Tight patterns with precise descriptions beat permissive ones: the model chooses among matches, so a pattern that matches everything gives it nothing to choose from. `g` is always added to flags; non-letters are dropped; multi-letter flags like `gi` work.
+
+## verdict_audit
+
+Audit extracted values against the source text they claim to come from, before trusting them. Question design uses the SDE cascade pattern.
+
