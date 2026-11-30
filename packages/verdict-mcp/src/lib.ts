@@ -396,3 +396,40 @@ export function reviewAction(input: {
   return "review";
 }
 
+/**
+ * Per-claim action: unknown or low confidence and confident contradictions
+ * escalate; only confident verification is auto. Unknown confidence can never
+ * satisfy a threshold, even a zero one.
+ */
+export function claimAction(
+  verdict: ClaimVerdict,
+  confidence: number | null,
+  autoAccept: number,
+  reviewAt: number,
+): PolicyAction {
+  if (confidence === null || confidence < reviewAt) return "escalate";
+  if (verdict === "contradicted" && confidence >= autoAccept) return "escalate";
+  return verdict === "verified" && confidence >= autoAccept ? "auto" : "review";
+}
+
+/** The most severe action wins; a gate is only as strong as its weakest judgment. */
+export function worstAction(actions: PolicyAction[]): PolicyAction {
+  if (actions.includes("escalate")) return "escalate";
+  if (actions.includes("review")) return "review";
+  return "auto";
+}
+
+export type ReviewEvidenceInput = string | { id?: string; text: string } | Array<{ id?: string; text: string }>;
+
+/** Normalize evidence to {id,text} items with unique ids, same shape as verdict_verify. */
+export function normalizeEvidence(raw: ReviewEvidenceInput): Array<{ id: string; text: string }> {
+  const items =
+    typeof raw === "string" ? [{ id: "evidence", text: raw }] : Array.isArray(raw) ? raw : [raw];
+  return ensureUniqueIds(items, "evidence").items;
+}
+
+/** True when at least one evidence item carries non-whitespace text. */
+export function hasNonEmptyEvidence(items: Array<{ id: string; text: string }>): boolean {
+  return items.some((item) => item.text.trim().length > 0);
+}
+
