@@ -140,3 +140,40 @@ test("facade validates the complete answer contract before usage can be credited
     [{ ...answers, item: { ...answers.item, probabilities: { alpha: 0.2, beta: 0.7, extra: 0.1 } } }, "item", "invalid_distribution", /exactly the criteria/],
     [{ ...answers, item: { ...answers.item, confidence: Infinity } }, "item", "invalid_confidence", /confidence/],
     [{ ...answers, yes: { type: "noul", noul: 1.1 } }, "yes", "invalid_noul", /noul/],
+  ]) {
+    rejected(await askJev(carrier({ answers: mutated }), input), code, new RegExp(`provider local question ${id}.*${reason.source}`));
+  }
+  rejected(await askJev(carrier({ usage: { input_tokens: -1, output_tokens: 0 } }), input), "invalid_usage", /question <response>.*usage/);
+  rejected(await askJev(carrier({ usage: { input_tokens: undefined, output_tokens: 0 } }), input), "invalid_usage", /question <response>.*usage/);
+  rejected(await askJev(carrier({ model: " " }), input), "invalid_model", /question <response>.*model/);
+  rejected(await askJev(carrier({ answers: { ...answers, extra: answers.yes } }), input), "answer_id_mismatch", /unexpected answer ID/);
+  rejected(await askJev(carrier({ usage: { input_tokens: Number.MAX_SAFE_INTEGER + 1, output_tokens: 0 } }), input), "invalid_usage", /safe integers/);
+  rejected(await askJev(carrier({ answers: { ...answers, yes: { type: "noul", noul: -0.1 } } }), input), "invalid_noul", /noul/);
+  const boundary = { ...answers, item: { ...answers.item, probabilities: { alpha: 0.2, beta: 0.809 } } };
+  assert.equal((await askJev(carrier({ answers: boundary }), input)).ok, true);
+  rejected(await askJev(carrier({ answers: { ...answers, item: { ...boundary.item, probabilities: { alpha: 0.2, beta: 0.811 } } } }), input), "invalid_distribution", /approximately 1/);
+  const tied = { ...answers, item: { ...answers.item, choice: "alpha", probabilities: { alpha: 0.4995, beta: 0.5005 }, confidence: 0 } };
+  assert.equal((await askJev(carrier({ answers: tied }), input)).answer.item.choice, "alpha");
+  const score = { state: null, model: "jev", signal, questions: { rank: { type: "score", criteria: ["poor", "good", "great"] } } };
+  const scoreReply = { rank: { type: "score", score: 2, probabilities: { "0": 0.1, "1": 0.2, "2": 0.7 }, confidence: null } };
+  assert.equal((await askJev(carrier({ answers: scoreReply }), score)).answer.rank.score, 2);
+  rejected(await askJev(carrier({ answers: { rank: { ...scoreReply.rank, score: 3 } } }), score), "invalid_choice", /question rank.*score is outside/);
+});
+
+test("reserved object keys remain owned criteria and answer IDs", async () => {
+  const criteria = JSON.parse('{"__proto__":"First","other":"Second"}');
+  const special = { ...input, questions: { item: { type: "choice", criteria } } };
+  const makeReply = (first, second, choice) => ({ item: { type: "choice", choice, probabilities: JSON.parse(`{"__proto__":${first},"other":${second}}`) } });
+  rejected(await askJev(carrier({ answers: makeReply(0.1, 0.9, "__proto__") }), special), "invalid_choice", /not a distribution maximum/);
+  const winner = await askJev(carrier({ answers: makeReply(0.9, 0.1, "__proto__") }), special);
+  assert.equal(winner.ok, true);
+  assert.ok(Object.hasOwn(winner.answer.item.probabilities, "__proto__"));
+  assert.equal(winner.answer.item.probabilities.__proto__, 0.9);
+
+  const namedQuestion = { ...input, questions: JSON.parse('{"__proto__":{"type":"noul"}}') };
+  const namedReply = JSON.parse('{"__proto__":{"type":"noul","noul":0.7}}');
+  const direct = await askJev(carrier({ answers: namedReply }), namedQuestion);
+  assert.equal(direct.ok, true);
+  assert.ok(Object.hasOwn(direct.answer, "__proto__"));
+  assert.equal(JSON.parse(JSON.stringify(direct.answer)).__proto__.noul, 0.7);
+
