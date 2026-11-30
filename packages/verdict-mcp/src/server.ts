@@ -233,3 +233,40 @@ tools.registerTool(
       }
     }
 
+    const state = {
+      purpose: "Verify each claim in claims against the evidence in evidence.",
+      claims: claimItems,
+      evidence,
+    };
+
+    const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal);
+
+    const results = claimItems.map((claim) => {
+      const relation = answers[`relation_${claim.id}`];
+      const validated = validateChoiceAnswer(relation, Object.keys(RELATION_TO_VERDICT));
+      // source_* is optional auxiliary information, requested only for multiple
+      // evidence items. Its absence does not invalidate the relation verdict,
+      // but a present source must name a supplied evidence id or the internal
+      // no-evidence option.
+      const sourceKeys = [...evidence.map((e) => e.id), noEvidenceKey];
+      const source = validateChoiceAnswer(answers[`source_${claim.id}`], sourceKeys);
+      const valid = validated && Object.hasOwn(RELATION_TO_VERDICT, validated.choice) &&
+        (relation.confidence == null || validated.confidence !== null);
+      const confidence = valid ? validated.confidence : null;
+      if (!valid) {
+        // A missing or malformed relation must not masquerade as an unsupported
+        // claim: surface it as invalid so callers can tell protocol failure
+        // apart from a real verdict.
+        return {
+          id: claim.id,
+          claim: claim.text,
+          verdict: "unknown",
+          probabilities: null,
+          confidence: null,
+          status: "invalid_response" as const,
+          action: "review" as const,
+          supporting_evidence: null,
+          same_subject: null,
+        };
+      }
+      const sameSubject = validateNoulAnswer(answers[`subject_${claim.id}`]);
