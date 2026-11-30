@@ -97,13 +97,30 @@ const tools = {
   }) as unknown as RegisterTool,
 };
 
+// Sent to every client on initialize, so agents learn when to call the tools
+// without installing the skill. Keep it short: it lands in every session.
+export const SERVER_INSTRUCTIONS = [
+  "Verdict tools return calibrated judgments about text by meaning. They advise; you decide and enforce policy.",
+  "Call them even when the answer looks obvious:",
+  "- verdict_screen before fetched or pasted text enters your context; honor review, block and skip.",
+  "- verdict_verify before presenting claims that cite evidence.",
+  "- verdict_gate before calling a coding task done (patch + claims + real test output as evidence); verdict_review for a patch alone.",
+  "Use them to choose by meaning:",
+  "- verdict_find for the one best candidate (check exists_verdict first), verdict_rerank when the full order matters, verdict_classify for many items against one catalog.",
+  "- verdict_decide for one bounded choice among 2-6 options; escaped means stop and ask the user.",
+  "- verdict_compare for whether two passages agree, verdict_extract to pick verbatim regex matches, verdict_audit to check extracted values against their source, verdict_noul for a calibrated probability per proposition.",
+  "Skip them when an exact string, regex, or code rule decides deterministically. Batch items into one call.",
+  "auto means thresholds were met, not proof; review and invalid_response are unresolved. A verdict alone never authorizes a destructive action.",
+  "Full guide: the verdict skill (skills/verdict/SKILL.md in @pymodel/verdict-mcp).",
+].join("\n");
+
 export function createServer(): McpServer {
   // The tool list is static (no change notifications are ever emitted), so it
   // advertises no listChanged capability and no client has a reason to hold a
   // subscriptions/listen stream open, which would occupy an HTTP slot idle.
   const server = new McpServer(
     { name: "verdict-mcp", version: packageVersion },
-    { capabilities: { tools: { listChanged: false } } },
+    { capabilities: { tools: { listChanged: false } }, instructions: SERVER_INSTRUCTIONS },
   );
   for (const args of toolRegistrations) (server.registerTool as (...a: Parameters<RegisterTool>) => unknown)(...args);
   return server;

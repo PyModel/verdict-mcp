@@ -2,6 +2,7 @@
 // behavior and wire payloads with controlled answers, so the tests do not
 // depend on live model behavior or an API key.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { SUBJECT_CRITERIA } from "../dist/lib.js";
@@ -84,6 +85,21 @@ const localEnv = (port, overrides = {}) => ({
   JEV_API_KEY: "local-test-key",
   JEV_API_BASE_URL: `http://127.0.0.1:${port}/v1/systemone`,
   ...overrides,
+});
+
+test("initialize sends instructions naming every tool, and the skill lists the same tools", async () => {
+  await withMock({}, async (client) => {
+    const names = (await client.listTools()).tools.map((t) => t.name).sort();
+    const instructions = client.getInstructions() ?? "";
+    const skill = readFileSync(fileURLToPath(new URL("../skills/verdict/SKILL.md", import.meta.url)), "utf8");
+    const includeTools = JSON.parse(skill.match(/includeTools: (\[.*\])/)[1]).sort();
+    assert.ok(instructions.length > 0 && instructions.length < 2000, `instructions length ${instructions.length}`);
+    assert.deepEqual(includeTools, names);
+    for (const name of names) {
+      assert.match(instructions, new RegExp(`\\b${name}\\b`), `instructions omit ${name}`);
+      assert.ok(skill.includes(`| \`${name}\` |`), `skill tool table omits ${name}`);
+    }
+  });
 });
 
 test("local endpoint sends the standard request to the configured endpoint", async () => {
