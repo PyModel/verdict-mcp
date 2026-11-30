@@ -336,3 +336,31 @@ test("verdict_extract survives a catastrophic-backtracking regex", { skip: !hasE
   });
 });
 
+test("verdict_extract gates a truncated candidate universe even on a confident none_of_them", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    // 25 version-shaped tokens: only the first 20 are sent, so the right value
+    // for a mismatched description may be among the unsent five. Whatever Jev
+    // picks, the outcome must be review/candidate_limit, never auto or a
+    // definite not_found.
+    const versions = Array.from({ length: 25 }, (_, i) => `1.0.${i}`).join(" ");
+    const result = await client.callTool({
+      name: "verdict_extract",
+      arguments: {
+        document: `Changelog: ${versions}`,
+        fields: [
+          { id: "ceo", pattern: "\\d+\\.\\d+\\.\\d+", description: "The full name of the company's CEO" },
+        ],
+      },
+    });
+    const body = payload(result);
+    assert.equal(body.tool, "verdict_extract");
+    const field = body.results[0];
+    assert.equal(field.candidates_truncated, true);
+    assert.equal(field.status, "review");
+    assert.equal(field.reason, "candidate_limit");
+    // Whichever branch the live model takes, a truncated universe can never
+    // yield auto or a definite not_found; a present value is provisional.
+    assert.ok(field.value === null || /^1\.0\.\d+$/.test(field.value));
+  });
+});
+
