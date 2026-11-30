@@ -2002,3 +2002,53 @@ for (const purpose of [undefined, "check the homepage for errors"]) {
   }
 }
 
+test("verdict_screen accepts zero probabilities and does not require unrequested relevance", async () => {
+  for (const purpose of [undefined, "", SCREEN_ARGS.purpose]) {
+    await checkAnswer("verdict_screen", { text: SCREEN_ARGS.text, purpose }, {
+      injection: { noul: 0 }, substance: { noul: 1 }, ...(purpose ? { relevance: { noul: 1 } } : {}),
+    }, (body) => {
+      assert.equal(body.status, undefined);
+      assert.equal(body.recommendation.action, "pass");
+      assert.equal(body.probabilities.injection, 0);
+    });
+  }
+  for (const key of ["substance", "relevance"]) {
+    await checkAnswer("verdict_screen", SCREEN_ARGS, { ...BENIGN_SCREEN, [key]: { noul: 0 } }, (body) => {
+      assert.equal(body.status, undefined);
+      assert.equal(body.recommendation.action, "skip");
+      assert.equal(body.probabilities[key], 0);
+    });
+  }
+});
+
+const BAD_BEST = [
+  undefined, null, true, "bad", [], {}, { choice: "a" },
+  ...[{}, { alien: 1 }, { a: 1 }, { a: 1, b: 0, alien: 0 },
+    { a: null, b: 1 }, { a: "0.9", b: 0.1 }, { a: 1.1, b: -0.1 },
+    { a: 0.8, b: 0.8 }, { a: 0, b: 1 }, [], "bad", 1].map((probabilities) => ({ choice: "a", probabilities })),
+  { choice: 1, probabilities: { a: 1, b: 0 } },
+  { choice: "alien", probabilities: { a: 1, b: 0 } },
+];
+for (const [i, best] of BAD_BEST.entries()) {
+  test(`verdict_find rejects malformed best case ${i}`, async () => {
+    await checkAnswer("verdict_find", FIND_ARGS, { ...VALID_FIND, best }, invalidFind);
+  });
+}
+for (const noul of [undefined, null, "0", -1, 2, false]) {
+  test(`verdict_find rejects exists=${String(noul)}`, async () => {
+    await checkAnswer("verdict_find", FIND_ARGS, { ...VALID_FIND, exists: noul === undefined ? undefined : { noul } }, (body) => {
+      invalidFind(body);
+      assert.equal(body.exists, null);
+    });
+  });
+}
+test("verdict_find accepts exists=0 as absent and tied maximum choices", async () => {
+  await checkAnswer("verdict_find", FIND_ARGS, {
+    exists: { noul: 0 }, best: { choice: "b", probabilities: { a: 0.5, b: 0.5 } },
+  }, (body) => {
+    assert.equal(body.status, undefined);
+    assert.equal(body.exists_verdict, "absent");
+    assert.deepEqual(body.top.map((c) => c.id), ["a", "b"]);
+  });
+});
+
