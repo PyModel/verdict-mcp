@@ -1159,3 +1159,32 @@ tools.registerTool(
       });
     }
 
+    // Aggregate preview budget across all fields keeps one request bounded.
+    const totalPreviewChars = fields.reduce((n, f) => n + f.candidates.reduce((m, c) => m + c.length, 0), 0);
+    if (totalPreviewChars > MAX_EXTRACT_TOTAL_CHARS) {
+      throw new Error(
+        `Batch too large: ${totalPreviewChars} candidate characters exceeds the ${MAX_EXTRACT_TOTAL_CHARS} character budget. Tighten the patterns or split the call.`,
+      );
+    }
+
+    // One request: one Choice per field that has candidates. Zero-match and
+    // invalid-pattern fields never reach the model. Candidates appear only in
+    // their own question's criteria; the document is sent once in the state.
+    const questions: Record<string, unknown> = {};
+    const stateFields: Array<{ id: string; description: string; pattern: string }> = [];
+    for (const f of fields) {
+      if (f.error || f.candidates.length === 0) continue;
+      const criteria: Record<string, string> = Object.fromEntries(
+        f.candidates.map((c, j) => [`c${j}`, `Candidate value: ${JSON.stringify(c)}`]),
+      );
+      criteria.none_of_them = "None of the candidates is the value this field asks for";
+      questions[f.key] = choice(
+        `Which candidate is the correct value of the field "${f.id}" (${f.description}) in the document in the state? Pick the exact substring the document presents as this field's value.`,
+        criteria,
+      );
+      stateFields.push({ id: f.key, description: f.description, pattern: f.pattern });
+    }
+
+    const { answers, usage, provider, model } =
+      stateFields.length > 0 ? await askJev({ purpose: purpose ?? null, document: doc, fields: stateFields }, questions, ctx.mcpReq.signal) : { answers: {} as Record<string, any>, usage: null, provider: "none" as const, model: MODEL };
+
