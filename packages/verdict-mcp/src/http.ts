@@ -91,3 +91,48 @@ export async function serveHttp(factory: () => McpServer, env: NodeJS.ProcessEnv
     { onerror: logError },
   );
 
+  let inFlight = 0;
+  const server = createNodeServer((req, res) => {
+    const path = (req.url ?? "/").split("?")[0];
+    const fromPath = pathToken && path.startsWith("/mcp/") ? path.slice("/mcp/".length) : undefined;
+    if (path === "/health") {
+      res.writeHead(200, { "content-type": "text/plain" }).end("ok");
+    } else if (path !== "/mcp" && fromPath === undefined) {
+      res.writeHead(404).end();
+    } else if (onLoopback && (!isLoopbackHost(req.headers.host) || !isLoopbackOrigin(req.headers.origin))) {
+      forbidden(res);
+    } else if (!authorized(req.headers.authorization, fromPath)) {
+      res.writeHead(401, { "www-authenticate": "Bearer" }).end();
+    } else if (inFlight >= maxInFlight) {
+      // Backpressure: each in-flight request replays tools and may spend the
+      // operator's Jev key; shed load instead of queueing it.
+      res.writeHead(429, { "retry-after": "1" }).end();
+    } else {
+      inFlight++;
+      // The token never travels past auth: rewrite the authenticated URL so
+      // the SDK's Request (and any diagnostics built from it) sees /mcp only.
+      if (fromPath !== undefined) req.url = "/mcp";
+      void mcp(req, res)
+        .catch((error) => {
+          // toNodeHandler reports its own failures through onerror; a promise
+          // rejection here must not become an unhandled one that kills Node.
+          console.error(`[verdict-mcp] http: ${(error as Error)?.message ?? error}`);
+          res.destroy();
+        })
+        .finally(() => inFlight--);
+    }
+  });
+
+  await new Promise<void>((resolve) => server.listen(port, host, resolve));
+  const { port: bound, address: boundAddress } = server.address() as AddressInfo;
+  // "localhost" must actually resolve to loopback; a poisoned resolver must not
+  // silently turn a loopback bind into a public one.
+  if (onLoopback && boundAddress !== "127.0.0.1" && boundAddress !== "::1" && boundAddress !== "::ffff:127.0.0.1") {
+    server.close();
+    throw new Error(`HOST ${host} resolved to non-loopback ${boundAddress}; refusing to serve`);
+  }
+  const shutdown = () => server.close(() => process.exit(0));
+  process.once("SIGTERM", shutdown);
+  process.once("SIGINT", shutdown);
+  return { server, url: `http://${host.includes(":") ? `[${host}]` : host}:${bound}/mcp` };
+}
