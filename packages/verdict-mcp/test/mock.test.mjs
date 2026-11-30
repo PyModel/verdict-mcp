@@ -154,3 +154,43 @@ test("local endpoint rejects a malformed response", async () => {
   );
 });
 
+test("local endpoint reports non-2xx status without upstream body text", async () => {
+  // The 401 body echoes the Authorization header; nothing from the upstream
+  // body may reach the MCP-visible error — fixed provider name and status only.
+  await withMock(
+    {},
+    async (client) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /Jev endpoint 401/);
+      assert.ok(!result.content[0].text.includes("Unauthorized client"));
+      assert.ok(!result.content[0].text.includes("local-test-key"));
+    },
+    localEnv,
+    { status: 401, raw: JSON.stringify({ error: "Unauthorized client for Bearer local-test-key (local-test-key)" }) },
+  );
+});
+
+test("local endpoint retries a retryable 5xx once and succeeds on the second attempt", async () => {
+  // Only statuses that mean the request was not processed are retried; the
+  // second attempt returns a valid envelope, so the tool result is clean.
+  await withMock(
+    (request) => ({ relation_claim0: pick("supports", Object.keys(request.questions.relation_claim0.criteria)) }),
+    async (client, requests) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      assert.notEqual(result.isError, true);
+      const body = payload(result);
+      assert.equal(body.results[0].verdict, "verified");
+      assert.equal(requests.length, 2);
+    },
+    localEnv,
+    { status: (count) => (count === 1 ? 503 : 200) },
+  );
+});
+
