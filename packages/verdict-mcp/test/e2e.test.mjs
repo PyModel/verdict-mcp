@@ -123,3 +123,47 @@ test("verdict_classify routes support tickets and preserves external ids", { ski
   });
 });
 
+test("verdict_decide selects the deployment that works offline", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    const result = await client.callTool({
+      name: "verdict_decide",
+      arguments: {
+        decision: "Choose the deployment that satisfies the offline requirement",
+        candidates: [
+          { id: "local", description: "Runs entirely on the local machine" },
+          { id: "hosted", description: "Remote hosted API requiring network access" },
+        ],
+        // The tool accepts strings; preserve the evidence and priority ids as JSON.
+        evidence: JSON.stringify([
+          { id: "local-test", text: "Local deployment passed the offline test suite with no network access" },
+          { id: "hosted-docs", text: "Hosted deployment requires an internet connection at all times" },
+        ]),
+        priorities: JSON.stringify([
+          { id: "must-be-offline", text: "Must operate without any network access" },
+        ]),
+        requirements: ["Operates without network access"],
+      },
+    });
+    const body = payload(result);
+    assert.equal(body.tool, "verdict_decide");
+    const recommendation = body.recommendation;
+    assert.equal(recommendation.selected, "local");
+    assert.equal(recommendation.escaped, false);
+    assert.equal(recommendation.status, undefined);
+    assert.deepEqual(
+      Object.keys(recommendation.probabilities).sort(),
+      ["ask_user", "hosted", "investigate", "local", "none"],
+    );
+    const values = Object.values(recommendation.probabilities);
+    assert.ok(values.every((p) => Number.isFinite(p) && p >= 0 && p <= 1));
+    assert.ok(Math.abs(values.reduce((sum, p) => sum + p, 0) - 1) <= PROBABILITY_SUM_TOLERANCE);
+    assert.ok(recommendation.probabilities[recommendation.selected] >= Math.max(...values) - 1e-9);
+    assert.equal(body.requirements_checked, 1);
+    assert.ok(Array.isArray(body.checks));
+    const offlineCheck = body.checks.find((check) => check.candidate === "local" && check.requirement === 0);
+    assert.ok(offlineCheck, "missing offline requirement check for local deployment");
+    assert.equal(offlineCheck.answer, "supported");
+    assert.deepEqual(body.warnings, []);
+  });
+});
+
