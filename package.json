@@ -1,0 +1,37 @@
+{
+  "name": "verdict-mcp-workspace",
+  "version": "0.15.0",
+  "private": true,
+  "description": "Local judgment tools for coding agents: the Verdict-mcp server and its transport library.",
+  "license": "MIT",
+  "author": {
+    "name": "PyModel LLC",
+    "email": "hello@pymodel.com",
+    "url": "https://pymodel.com"
+  },
+  "homepage": "https://github.com/PyModel/verdict-mcp#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PyModel/verdict-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/PyModel/verdict-mcp/issues"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "npm@12.2.3",
+  "scripts": {
+    "build": "npm run build -w @pymodel/verdict-mcp-agent-tools && npm run build -w @pymodel/verdict-mcp",
+    "typecheck": "npm run build -w @pymodel/verdict-mcp-agent-tools && npm run typecheck -w @pymodel/verdict-mcp-agent-tools && npm run typecheck -w @pymodel/verdict-mcp",
+    "test": "npm test -w @pymodel/verdict-mcp-agent-tools && npm test -w @pymodel/verdict-mcp",
+    "test:e2e": "npm run test:e2e -w @pymodel/verdict-mcp",
+    "test:live": "npm run test:live -w @pymodel/verdict-mcp-agent-tools",
+    "pack:check": "npm pack --dry-run -w @pymodel/verdict-mcp-agent-tools && npm pack --dry-run -w @pymodel/verdict-mcp",
+    "start": "npm run start -w @pymodel/verdict-mcp",
+    "start:http": "npm run start:http -w @pymodel/verdict-mcp"
+  }
+}
