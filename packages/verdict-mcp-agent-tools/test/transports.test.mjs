@@ -364,3 +364,44 @@ test("Vercel zero data retention is opt-in via JEV_VERCEL_ZERO_DATA_RETENTION", 
   assert.deepEqual(zdrFailures[0].providerOptions, { gateway: { zeroDataRetention: true } });
 });
 
+test("Vercel default fetch sends the evaluation protocol and never echoes HTTP bodies", async () => {
+  let request;
+  await withFetch(async (url, init) => {
+    request = { url, init };
+    return Response.json({ answers: { item: answers.item, yes: { type: "boolean", probability: 0.7 } }, usage: { inputTokens: 13, outputTokens: 3 } });
+  }, async () => {
+    const result = await ask(input, { env: { AI_GATEWAY_API_KEY: "ai-secret" } });
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.usage, usage);
+    assert.deepEqual(result.answer.yes, answers.yes);
+  });
+  assert.equal(request.url, "https://ai-gateway.vercel.sh/v4/ai/evaluation-model");
+  assert.equal(request.init.headers["ai-model-id"], "typesafe-ai/jev");
+  assert.equal(request.init.headers["ai-evaluation-model-specification-version"], "4");
+  assert.equal(request.init.headers.Authorization, "Bearer ai-secret");
+  assert.equal(request.init.signal, signal);
+  assert.deepEqual(JSON.parse(request.init.body), { state: input.state, questions: { item: { type: "choice", criteria: questions.item.criteria }, yes: { type: "boolean" } } });
+  await withFetch(async () => Response.json({ error: "body-secret" }, { status: 401 }), async () => {
+    rejected(await ask(input, { env: { AI_GATEWAY_API_KEY: "ai-secret" } }), "request_failed", /request failed/);
+  });
+});
+
+test("all adapters distinguish absent usage from malformed containers and present null counters", async () => {
+  const vercelAnswers = { item: answers.item, yes: { type: "boolean", probability: answers.yes.noul } };
+  for (const [name, field, run] of [
+    ["typesafe", "input_tokens", (wire) => withFetch(async () => Response.json({ answers, ...wire }), () => askJev(typesafe.create({ TYPESAFE_API_KEY: "ts-secret" }), input))],
+    ["openrouter", "input_tokens", (wire) => withFetch(async () => Response.json({ answers, ...wire }), () => askJev(openrouter.create({ OPENROUTER_API_KEY: "sk-or-secret" }), input))],
+    ["cloudflare", "input_tokens", (wire) => withFetch(async () => Response.json({ result: { state: "Completed", result: { answers, ...wire } } }), () => askJev(cloudflare.create({ CLOUDFLARE_API_TOKEN: "cf-secret", CLOUDFLARE_ACCOUNT_ID: "account" }), input))],
+    ["vercel", "inputTokens", (wire) => askJev(createVercelDriver(async () => ({ answers: vercelAnswers, ...wire })).create({ AI_GATEWAY_API_KEY: "ai-secret" }), input)],
+  ]) {
+    assert.deepEqual((await run({})).usage, { input_tokens: 0, output_tokens: 0 }, name);
+    assert.deepEqual((await run({ usage: {} })).usage, { input_tokens: 0, output_tokens: 0 }, name);
+    const invalidCases = [{ usage: "body-secret" }, { usage: null }, { usage: { [field]: null } }];
+    if (name === "vercel") invalidCases.push({ usage: { [field]: undefined } }); // JSON drops undefined properties on the HTTP drivers.
+    for (const invalid of invalidCases) {
+      const result = await run(invalid);
+      rejected(result, invalid.usage === "body-secret" || invalid.usage === null ? "request_failed" : "invalid_usage", /usage|request failed/);
+    }
+  }
+});
+
