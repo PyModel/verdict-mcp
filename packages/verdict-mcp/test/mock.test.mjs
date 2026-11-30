@@ -1316,3 +1316,42 @@ test("verdict_review returns auto on a strong patch and sends anti-injection fra
   });
 });
 
+test("verdict_review spec_match uses distinct bands and checks every explicit constraint and boundary", async () => {
+  await withMock(() => ({ ...STRONG_REVIEW, safe_to_apply: { noul: 0.95 } }), async (client, requests) => {
+    await client.callTool({ name: "verdict_review", arguments: REVIEW_ARGS });
+    const question = requests[0].body.questions.spec_match;
+    assert.equal(question.criteria[0], "Does not accomplish the requested task");
+    assert.match(question.criteria[1], /Accomplishes the requested task but misses a required detail or constraint/);
+    assert.match(question.criteria[1], /material unrequested scope/);
+    assert.match(question.criteria[2], /Meets every explicit requirement and boundary/);
+    assert.match(question.instructions, /accomplish the requested task/);
+    assert.match(question.instructions, /inclusive or exclusive boundary/);
+    assert.match(question.instructions, /ordering constraint, and duplicate constraint/);
+  });
+});
+
+test("verdict_review demotes auto when the diff is truncated at the document cap", async () => {
+  await withMock(() => ({ ...STRONG_REVIEW, safe_to_apply: { noul: 0.95 } }), async (client, requests) => {
+    const result = await client.callTool({
+      name: "verdict_review",
+      arguments: { ...REVIEW_ARGS, diff: "+ " + "x".repeat(50_001) },
+    });
+    const body = payload(result);
+    assert.equal(body.truncated, true);
+    assert.equal(body.action, "review");
+    assert.equal(requests[0].body.state.diff.length > 50_000, true);
+    assert.match(requests[0].body.state.diff, /…truncated/);
+  });
+});
+
+// ── per-file review mode (#42) ───────────────────────────────────────────────
+
+const FILES_ARGS = {
+  request: "Reject empty parser input everywhere",
+  files: [
+    { path: "src/parser.ts", diff: "+ if (!input) throw new Error('Empty input');" },
+    { path: "src/cli.ts", diff: "+ parser(readFile(argv[2]));" },
+  ],
+  tests: "parser rejects empty input: PASS",
+};
+
