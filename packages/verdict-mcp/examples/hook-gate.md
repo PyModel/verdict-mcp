@@ -101,3 +101,41 @@ the harness never kills a hook that was about to defer anyway. `deny` reasons
 reach the model; optional `ask` reasons are shown to the user. Leave at least
 three seconds of cleanup margin beyond `--timeout-ms`.
 
+## Codex
+
+`~/.codex/hooks.json` (or inline `[hooks]` tables in `config.toml`):
+
+```jsonc
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node /path/to/verdict-mcp/packages/verdict-mcp/examples/hook-gate.mjs --policy-file /path/to/policy.md",
+            "timeout": 30,
+            "statusMessage": "Checking tool call with Jev"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Codex requires reviewing and trusting each hook in `/hooks` before it runs,
+re-trusting on every change; do not enable `--ask` here, as Codex reports
+`ask` verdicts as hook errors and continues the call. A no-verdict exit 0 is
+Codex's documented non-decision path and falls back to its approval flow.
+
+## OpenCode
+
+OpenCode plugins intercept in-process. Create
+`.opencode/plugins/jev-gate.ts` that shells out to the same runner and throws
+to block:
+
+```ts
+import { runHookGate } from "/path/to/verdict-mcp/packages/verdict-mcp/examples/hook-gate-adapter.mjs"
+
