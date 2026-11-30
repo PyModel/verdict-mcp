@@ -65,3 +65,44 @@ export const RELATION_TO_VERDICT: Record<string, string> = {
   says_nothing: "unsupported",
 };
 
+/**
+ * verdict_verify decomposition (split a judgment into questions, combine in code): besides
+ * the relation, each claim gets "does the evidence report on this claim's own subject?". A contradiction stands only
+ * at or above this probability; below it the evidence is about something else and says nothing about the claim.
+ */
+export const DEFAULT_SUBJECT_AT = 0.5;
+export const SUBJECT_CRITERIA = {
+  true: "An evidence item reports on exactly what the claim asserts (the same check, run, file, object, or number)",
+  false: "The evidence is silent about it, or reports only on a different check, process, run, or object",
+};
+
+/** Does this verdict stand on its own, or should a human confirm it? */
+export function verifyAction(confidence: number, autoAccept: number): "auto" | "review" {
+  return confidence >= autoAccept ? "auto" : "review";
+}
+
+/**
+ * Screen recommendation from probabilities.
+ * injection: probability the text contains instructions aimed at an AI agent.
+ * relevance: probability the text is useful for the stated purpose (optional).
+ * substance: probability the text has substantive readable content (optional).
+ */
+export function screenRecommendation(input: {
+  injection: number;
+  relevance?: number;
+  substance?: number;
+  blockAt: number;
+  reviewAt: number;
+}): { action: "pass" | "review" | "block" | "skip"; reason: string } {
+  const { injection, relevance, substance, blockAt, reviewAt } = input;
+  if (injection >= blockAt)
+    return { action: "block", reason: `injection probability ${injection.toFixed(2)} >= block threshold ${blockAt}` };
+  if (injection >= reviewAt)
+    return { action: "review", reason: `injection probability ${injection.toFixed(2)} >= review threshold ${reviewAt}` };
+  if (substance !== undefined && substance < 0.3)
+    return { action: "skip", reason: `little substantive content (substance ${substance.toFixed(2)})` };
+  if (relevance !== undefined && relevance < 0.3)
+    return { action: "skip", reason: `not relevant to the stated purpose (relevance ${relevance.toFixed(2)})` };
+  return { action: "pass", reason: "no signals above thresholds" };
+}
+
