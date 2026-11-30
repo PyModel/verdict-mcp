@@ -1031,3 +1031,46 @@ tools.registerTool(
     const a = truncate(passage_a, 20000);
     const b = truncate(passage_b, 20000);
 
+    // Overall relation plus one independent Choice per aspect, one request.
+    // Aspect questions use aspect-specific wording for the third outcome,
+    // where "different facts" usually means one passage does not address it.
+    const questions: Record<string, unknown> = {
+      overall: choice(
+        "Do the two passages state the same underlying fact, contradict each other, or discuss different facts?",
+        { ...COMPARE_RELATIONS },
+      ),
+    };
+    aspects.forEach((aspect, i) => {
+      questions[`aspect_${i}`] = choice(
+        `Judging only the aspect "${aspect}" of the two passages in the state, which relation holds?`,
+        { ...ASPECT_RELATIONS },
+      );
+    });
+
+    const state = { purpose: purpose ?? null, passage_a: a, passage_b: b, aspects };
+    const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal);
+
+    const expected = new Set(Object.keys(COMPARE_RELATIONS));
+
+    const shape = (raw: unknown) => {
+      const answer = validateChoiceAnswer(raw, expected);
+      if (!answer) {
+        return {
+          relation: null,
+          probabilities: null,
+          confidence: null,
+          margin: null,
+          decision: "review" as const,
+          status: "invalid_response" as const,
+        };
+      }
+      const margin = marginOf(answer.probabilities);
+      return {
+        relation: answer.choice,
+        probabilities: answer.probabilities,
+        confidence: answer.confidence ?? null,
+        margin,
+        decision: classificationDecision(answer.probabilities[answer.choice] ?? 0, margin, autoAccept, minMargin),
+      };
+    };
+
