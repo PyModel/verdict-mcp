@@ -971,3 +971,29 @@ tools.registerTool(
       });
     }
 
+    const ranked = rerankByScore(
+      candidates.map((c) => ({ id: c.external, text: c.text })),
+      scores,
+    );
+    const returned = topK ? ranked.slice(0, topK) : ranked;
+
+    return text({
+      tool: "verdict_rerank",
+      model: model,
+      provider,
+      query,
+      summary: {
+        candidates: candidates.length,
+        returned: returned.length,
+      },
+      ranked: returned.map((c, rank) => ({
+        rank: rank + 1,
+        id: c.id,
+        relevance: Number(c.relevance.toFixed(4)),
+        text: c.text,
+      })),
+      usage,
+    });
+  },
+);
+
