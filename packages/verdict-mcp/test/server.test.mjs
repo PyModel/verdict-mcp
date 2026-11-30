@@ -4,6 +4,7 @@
 // timeout, so a boot regression fails fast instead of hanging the suite.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
+import { accessSync, constants } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -70,6 +71,12 @@ test("the bin entry prints its version and help without booting", async () => {
   assert.match(help, /verdict_gate/);
   assert.match(help, /VERDICT_MCP_MODEL/);
   assert.doesNotMatch(help, /\[verdict-mcp\] ready/);
+});
+
+test("the built bin entry is executable", () => {
+  // A workspace bin is a symlink to this file, so a 0644 build fails npx with
+  // EACCES even though the published tarball is fixed up by npm on install.
+  accessSync(rootEntry, constants.X_OK);
 });
 
 test("the bin entry still boots and prints the ready banner", async () => {
