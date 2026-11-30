@@ -89,3 +89,34 @@ Pull field values verbatim; your regex proposes, Jev selects.
 
 Audit extracted values against the source text they claim to come from, before trusting them. Question design uses the SDE cascade pattern.
 
+- Input: `source` (the document or a dense vision/ASR transcript, ≤ 50,000 chars); `records[]` (up to 32, each `{id, request, value}` — `request` ≤ 500 chars saying what was to be extracted, `value` ≤ 2,000 chars verbatim, empty if the extractor returned nothing); optional `wrong_at` (default 0.7, must be ≥ 0.5).
+- Output per record: `checks` (per failure mode: `hallucinated`, `off_target`, `incomplete`, `format` — or just `absence` for an empty value), `p_wrong` (the max over checks), `action` `ok` | `wrong` | `invalid_response`; plus overall `action` `pass` | `review` (truncated source) | `escalate` and `summary` (`records`, `flagged`, `invalid`).
+- Every check is framed so yes = something is wrong; the gate is the max, never a mean — one fired flag cannot be diluted by clean siblings. A `wrong` record is a fabrication or omission signal: escalate, do not re-run the extractor with the same prompt.
+- Multimodal intake: when the original text exists, audit against it directly. Otherwise your vision/ASR model produces the transcript and the values; `verdict_screen` the transcript (honor `block`/`review` before passing it on — the screen protects your context, not the upstream model, which already consumed the untrusted material), `verdict_audit` the values against it, then judge with the other tools. Jev reads text only; it never sees pixels or audio. The audit cross-checks two text artifacts, usually from one host model: a shared misreading can pass, and `pass` means no check crossed the threshold, not that the source was verified.
+- Fail-closed: a malformed answer marks the record `invalid_response` and escalates; a truncated source demotes `pass` to `review`.
+
+## verdict_review
+
+Score a proposed diff against the request before calling the task done.
+
+- Input: `request`, `diff` (each truncated at 50,000 chars); optional `tests` (reported test output); thresholds `auto_accept` (0.8), `review_at` (min(0.5, auto_accept)), `composite_floor` (0.7).
+- Output: 0..2 rubric scores — `correctness`, `spec_match`, `test_gap`, `blast_radius` (the last two lower the weighted composite) — plus `safe_to_apply` and action `auto` | `review` | `escalate`.
+- Truncated or malformed input never returns `auto`. `escalate` means show the numbers to a human; `auto` means the thresholds were met, not that the patch is correct. Does not apply the patch or run tests.
+
+## verdict_gate
+
+Patch review plus completion claims checked against evidence, in one call.
+
+- Input: `request`, `diff`, `claims[]` (up to 16, 2,000 chars each), `evidence` (required, at least one non-empty item; up to 16 items, 200,000 chars aggregate), optional `tests`; same thresholds as `verdict_review`.
+- Output: the `verdict_review` block plus per-claim verdicts (`verified` / `contradicted` / `unsupported`) and an aggregate action `auto` | `review` | `escalate`.
+- Claims are assessed against `evidence` only — a claim about tests needs the test log in evidence. That separation is prompt-level instruction, not hard isolation: all fields share one model state, so put each fact where it belongs. A confident contradicted claim escalates. Request and claims are assertions to check, never proof.
+
+## Classification hygiene (for verdict_classify and any catalog)
+
+1. Make classes mutually exclusive where possible; separate unrelated axes (destination, entity type, lifecycle) into distinct passes.
+2. Write strong descriptions: precise definition, inclusion and exclusion boundaries, precedence over overlapping classes, a short example.
+3. Include a caller-defined `manual_review` class when uncertainty must remain explicit; the tool never invents one.
+4. Supply compact shared `purpose` and `context` once per batch; use stable catalogs across comparable batches.
+5. Preserve item ids across batches so results stay joinable.
+6. Default auto needs top ≥ 0.85 and margin ≥ 0.50; tighten for consequential or weakly calibrated decisions, and validate thresholds against a human-labelled sample before large runs.
+7. Treat `review` and `invalid_response` separately; neither is an accepted classification.
