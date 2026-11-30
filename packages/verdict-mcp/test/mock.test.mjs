@@ -2282,3 +2282,36 @@ test("verdict_review preserves a reported score distribution and validates it en
   });
 });
 
+test("verdict_review leaves an absent score distribution as null and stays valid", async () => {
+  // Absent means "not reported" (Vercel score-only responses): valid, null.
+  await withMock(() => ({ ...STRONG_REVIEW, safe_to_apply: { noul: 0.95 } }), async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_review", arguments: REVIEW_ARGS }));
+    assert.equal(body.action, "auto");
+    assert.equal(body.scores.correctness.probabilities, null);
+  });
+});
+
+test("a present but malformed or contradictory score distribution invalidates", async () => {
+  // Behavior change: distributions were previously ignored; a distribution
+  // that is present but wrong (bad keys, bad sum, mean drift beyond
+  // SCORE_MEAN_TOLERANCE) now marks the rubric invalid_response.
+  const bad = [
+    DISTRIBUTION(0.5, 0.5),                    // wrong key set
+    DISTRIBUTION(0.2, 0.2, 0.2),               // does not sum to one
+    DISTRIBUTION(1, 0, 0),                     // mean 0 vs reported score 2
+  ];
+  for (const probabilities of bad) {
+    await withMock(() => ({
+      ...STRONG_REVIEW,
+      correctness: { score: 2, confidence: 0.93, probabilities },
+      safe_to_apply: { noul: 0.95 },
+    }), async (client) => {
+      const body = payload(await client.callTool({ name: "verdict_review", arguments: REVIEW_ARGS }));
+      assert.equal(body.status, "invalid_response");
+      assert.equal(body.scores.correctness.status, "invalid_response");
+      assert.equal(body.scores.correctness.probabilities, null);
+      assert.ok(body.reason_codes.includes("invalid_response"));
+    });
+  }
+});
+
