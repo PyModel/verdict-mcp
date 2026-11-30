@@ -177,3 +177,32 @@ test("reserved object keys remain owned criteria and answer IDs", async () => {
   assert.ok(Object.hasOwn(direct.answer, "__proto__"));
   assert.equal(JSON.parse(JSON.stringify(direct.answer)).__proto__.noul, 0.7);
 
+  let submitted;
+  await withFetch(async (_url, init) => {
+    submitted = JSON.parse(init.body);
+    return Response.json({ answers: JSON.parse('{"__proto__":{"type":"boolean","probability":0.7}}'), usage: { inputTokens: 13, outputTokens: 3 } });
+  }, async () => {
+    const result = await ask(namedQuestion, { env: { AI_GATEWAY_API_KEY: "ai-secret" } });
+    assert.equal(result.ok, true);
+    assert.ok(Object.hasOwn(result.answer, "__proto__"));
+  });
+  assert.ok(Object.hasOwn(submitted.questions, "__proto__"));
+
+  for (const [type, criterion, reply] of [
+    ["choice", { alpha: "A", beta: "B" }, { type: "choice", choice: "beta", probabilities: { alpha: 0.2, beta: 0.8 } }],
+    ["score", ["low", "high"], { type: "score", score: 1, probabilities: { "0": 0.2, "1": 0.8 } }],
+  ]) {
+    const named = { ...input, questions: Object.fromEntries([["__proto__", { type, criteria: criterion }]]) };
+    const wire = { answers: Object.fromEntries([["__proto__", reply]]), usage: { inputTokens: 13, outputTokens: 3 } };
+    for (const metadata of [undefined, { typesafe: { confidence: {} } }]) {
+      const result = await askJev(createVercelDriver(async () => ({ ...wire, providerMetadata: metadata })).create({ AI_GATEWAY_API_KEY: "ai-secret" }), named);
+      assert.equal(result.ok, true);
+      assert.ok(Object.hasOwn(result.answer, "__proto__"));
+      assert.equal(result.answer.__proto__.confidence, null);
+    }
+    const owned = await askJev(createVercelDriver(async () => ({ ...wire, providerMetadata: { typesafe: { confidence: Object.fromEntries([["__proto__", 0.74]]) } } })).create({ AI_GATEWAY_API_KEY: "ai-secret" }), named);
+    assert.equal(owned.ok, true);
+    assert.equal(owned.answer.__proto__.confidence, 0.74);
+  }
+});
+
