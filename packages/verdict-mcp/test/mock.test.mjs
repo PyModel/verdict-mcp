@@ -2240,3 +2240,45 @@ test("unknown keys inside fixed nested input objects are rejected", async () => 
   }
 });
 
+test("the open context record still accepts arbitrary keys", async () => {
+  // `context` is deliberately not a fixed shape: any record must keep working.
+  await withMock(
+    (body) => {
+      assert.equal(body.state.context.policies, "be excellent");
+      return { i0: { choice: "c0", confidence: 0.9, probabilities: { c0: 0.9, c1: 0.05, c2: 0.05 } } };
+    },
+    async (client) => {
+      const result = await client.callTool({
+        name: "verdict_classify",
+        arguments: { ...CLASSIFY_ARGS, context: { policies: "be excellent", anything: [1, 2] } },
+      });
+      assert.notEqual(result.isError, true);
+      assert.equal(payload(result).results[0].classification, "billing");
+    },
+  );
+});
+
+// ── review score distributions (#20) ────────────────────────────────────────
+
+const DISTRIBUTION = (p0, p1, p2) => ({ 0: p0, 1: p1, 2: p2 });
+
+test("verdict_review preserves a reported score distribution and validates it end to end", async () => {
+  // Mean of the distribution (1.7) matches the reported score; the
+  // distribution must surface in the result unchanged.
+  const answers = () => ({
+    correctness: { score: 1.7, confidence: 0.93, probabilities: DISTRIBUTION(0.05, 0.2, 0.75) },
+    spec_match: { score: 2, confidence: 0.93, probabilities: DISTRIBUTION(0, 0, 1) },
+    test_gap: { score: 0, confidence: 0.93, probabilities: DISTRIBUTION(1, 0, 0) },
+    blast_radius: { score: 0, confidence: 0.93, probabilities: DISTRIBUTION(1, 0, 0) },
+    safe_to_apply: { noul: 0.95 },
+  });
+  await withMock(answers, async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_review", arguments: REVIEW_ARGS }));
+    assert.equal(body.action, "auto");
+    assert.deepEqual(body.scores.correctness.probabilities, DISTRIBUTION(0.05, 0.2, 0.75));
+    assert.deepEqual(body.scores.spec_match.probabilities, DISTRIBUTION(0, 0, 1));
+    assert.ok(body.reason_codes.includes("accepted"));
+    assert.deepEqual(body.limiting_rubrics, []);
+  });
+});
+
