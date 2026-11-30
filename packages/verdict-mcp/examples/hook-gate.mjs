@@ -185,3 +185,38 @@ export async function closeTransport(transport) {
   finally { clearTimeout(timer); }
 }
 
+async function main() {
+  const options = parseArgs(process.argv.slice(2));
+  let transport;
+  let expired = false;
+  let cleanupPromise;
+  const cleanup = () => cleanupPromise ??= closeTransport(transport);
+  const defer = async () => {
+    if (expired) return;
+    expired = true;
+    process.stderr.write("hook-gate: no decision; the harness permission flow applies\n");
+    await cleanup();
+    process.exit(0);
+  };
+  const timer = setTimeout(defer, options.timeoutMs);
+  process.once("SIGTERM", defer);
+  try {
+  const policy = options.policyFile ? await readFile(options.policyFile, "utf8") : options.policy;
+  if (!policy.trim()) throw new Error("The policy is empty");
+  if (policy.length > MAX_POLICY_CHARS) throw new Error(`The policy is ${policy.length} characters; verdict_decide priorities are capped at ${MAX_POLICY_CHARS}`);
+
+  let raw = "";
+  let bytes = 0;
+  for await (const chunk of process.stdin) {
+    bytes += chunk.length;
+    if (bytes > MAX_STDIN_BYTES) return await defer();
+    raw += chunk;
+  }
+  const payload = parseHookPayload(raw);
+
+  const local = routeLocally(payload, { skip: options.skip });
+  if (!local.judge) {
+    process.stderr.write(`hook-gate: ${local.reason}\n`);
+    return;
+  }
+
