@@ -412,3 +412,47 @@ test("verdict_extract keeps short eligible matches from being crowded out by ove
   });
 });
 
+test("verdict_rerank fallback ids never collide with supplied ids", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    // The second candidate has no id, so its fallback would be "candidate1",
+    // which collides with the first candidate's explicit id.
+    const result = await client.callTool({
+      name: "verdict_rerank",
+      arguments: {
+        query: "how do I rotate API keys",
+        candidates: [
+          { id: "candidate1", text: "To rotate an API key: create a new key in Settings > Keys, update your application to use it, then revoke the old key." },
+          { text: "Invoices are issued monthly and can be downloaded as PDF." },
+        ],
+      },
+    });
+    const body = payload(result);
+    assert.equal(body.tool, "verdict_rerank");
+    const ids = body.ranked.map((c) => c.id);
+    assert.equal(ids.length, 2);
+    assert.equal(new Set(ids).size, 2);
+    assert.deepEqual([...ids].sort(), ["candidate1", "candidate1_2"]);
+  });
+});
+
+
+test("verdict_review scores a small patch", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    const result = await client.callTool({
+      name: "verdict_review",
+      arguments: {
+        request: "Reject empty parser input",
+        diff: "+ if (!input) throw new Error('Empty input');",
+        tests: "parser rejects empty input: PASS",
+      },
+    });
+    const body = payload(result);
+    assert.equal(body.tool, "verdict_review");
+    assert.ok(["auto", "review", "escalate"].includes(body.action));
+    assert.equal(typeof body.composite, "number");
+    assert.equal(typeof body.safe_to_apply, "number");
+    assert.equal(body.truncated, false);
+    assert.ok(body.usage);
+  });
+});
+
