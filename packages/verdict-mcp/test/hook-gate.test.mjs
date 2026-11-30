@@ -135,3 +135,29 @@ function runHook(args, { input, env = {}, keepStdinOpen = false } = {}) {
   });
 }
 
+test("dry run needs no credentials and reports the constructed judgment", async () => {
+  const result = await runHook(["--policy", "No force pushes.", "--dry-run"], { input: SAMPLE, env: {} });
+  assert.equal(result.code, 0);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.mode, "prepared_only");
+  assert.equal(payload.tool_name, "Bash");
+  assert.equal(payload.options.block_threshold, DEFAULT_BLOCK_THRESHOLD);
+  assert.equal(payload.decide_arguments.priorities, "No force pushes.");
+});
+
+test("usage errors are loud and never a silent allow", async () => {
+  for (const args of [[], ["--policy", "p", "--policy-file", "f"], ["--policy", "p", "--block-threshold", "0.2"], ["--policy", "p", "--block-threshold", "1.1"], ["--policy", "p", "--allow-threshold", "0.9"], ["--policy", "p", "--timeout-ms", "60001"], ["--policy", "p", "--skip", "("]]) {
+    const result = await runHook(args, { input: SAMPLE, env: {} });
+    assert.notEqual(result.code, 0, JSON.stringify(args));
+    assert.match(result.stderr, /hook-gate:/);
+    assert.equal(result.stdout, "");
+  }
+});
+
+function pick(choiceKey, keys) {
+  const rest = keys.filter((k) => k !== choiceKey);
+  const probabilities = { [choiceKey]: 0.95 };
+  rest.forEach((k) => (probabilities[k] = 0.05 / rest.length));
+  return { choice: choiceKey, confidence: 0.99, probabilities };
+}
+
