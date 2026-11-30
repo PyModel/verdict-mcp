@@ -28,3 +28,40 @@ export function sanitizeId(id: string): string {
   return cleaned.length > 0 ? cleaned.slice(0, 64) : "";
 }
 
+export type Identifiable = { id?: string; [key: string]: unknown };
+
+/** Ensure ids exist, are safe, and are unique; returns the id actually used per candidate. */
+export function ensureUniqueIds<T extends Identifiable>(
+  items: T[],
+  fallbackPrefix: string,
+): { items: Array<T & { id: string }>; renamed: Map<string, string> } {
+  const used = new Set<string>();
+  const renamed = new Map<string, string>();
+  const out = items.map((item, i) => {
+    const raw = item.id ?? "";
+    const base = sanitizeId(raw) || `${fallbackPrefix}${i}`;
+    let id = base;
+    let n = 1;
+    while (used.has(id)) {
+      id = `${base}_${n++}`;
+    }
+    used.add(id);
+    if (raw && raw !== id) renamed.set(raw, id);
+    return { ...item, id } as T & { id: string };
+  });
+  return { items: out, renamed };
+}
+
+/** Truncate long text with an explicit marker so the model knows it is partial. */
+export function truncate(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  return text.slice(0, maxChars) + " […truncated]";
+}
+
+/** Map a verdict_verify relation answer to a verdict label (citation-check cookbook). */
+export const RELATION_TO_VERDICT: Record<string, string> = {
+  supports: "verified",
+  contradicts: "contradicted",
+  says_nothing: "unsupported",
+};
+
