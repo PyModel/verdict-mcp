@@ -239,3 +239,44 @@ test("reviewAction treats unknown confidence as escalate even at zero thresholds
   assert.equal(reviewAction({ ...pass, autoAccept: 0.8, reviewAt: 0.5, compositeFloor: 0.7 }), "escalate");
 });
 
+test("requireCompleteContext demotes only auto and preserves stronger actions", () => {
+  assert.equal(requireCompleteContext("auto", true), "review");
+  assert.equal(requireCompleteContext("auto", false), "auto");
+  assert.equal(requireCompleteContext("escalate", true), "escalate");
+  assert.equal(requireCompleteContext("review", true), "review");
+});
+
+test("claimAction escalates low confidence and confident contradictions", () => {
+  assert.equal(claimAction("verified", 0.95, 0.8, 0.5), "auto");
+  assert.equal(claimAction("verified", 0.6, 0.8, 0.5), "review");
+  assert.equal(claimAction("verified", 0.3, 0.8, 0.5), "escalate");
+  assert.equal(claimAction("contradicted", 0.95, 0.8, 0.5), "escalate");
+  assert.equal(claimAction("contradicted", 0.6, 0.8, 0.5), "review");
+  assert.equal(claimAction("unsupported", 0.95, 0.8, 0.5), "review");
+});
+
+test("claimAction treats unknown confidence as escalate even at zero thresholds", () => {
+  assert.equal(claimAction("verified", null, 0, 0), "escalate");
+  assert.equal(claimAction("verified", null, 0.8, 0.5), "escalate");
+});
+
+test("worstAction picks the most severe action", () => {
+  assert.equal(worstAction(["auto", "review"]), "review");
+  assert.equal(worstAction(["auto", "review", "escalate"]), "escalate");
+  assert.equal(worstAction(["auto"]), "auto");
+  assert.equal(worstAction([]), "auto");
+});
+
+test("normalizeEvidence and hasNonEmptyEvidence match verdict_verify shapes", () => {
+  assert.deepEqual(normalizeEvidence("just text"), [{ id: "evidence", text: "just text" }]);
+  assert.deepEqual(normalizeEvidence({ text: "single" }), [{ id: "evidence0", text: "single" }]);
+  const multi = normalizeEvidence([
+    { id: "a", text: "one" },
+    { id: "a", text: "two" },
+  ]);
+  assert.deepEqual(multi.map((e) => e.id), ["a", "a_1"]);
+  assert.equal(hasNonEmptyEvidence(multi), true);
+  assert.equal(hasNonEmptyEvidence([{ id: "x", text: "   \n " }]), false);
+  assert.equal(hasNonEmptyEvidence([]), false);
+});
+
