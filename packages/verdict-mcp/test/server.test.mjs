@@ -72,3 +72,27 @@ test("the bin entry prints its version and help without booting", async () => {
   assert.doesNotMatch(help, /\[verdict-mcp\] ready/);
 });
 
+test("the bin entry still boots and prints the ready banner", async () => {
+  await new Promise((resolve, reject) => {
+    // Force the stdio branch: an ambient VERDICT_MCP_TRANSPORT=http would point
+    // this smoke test at the HTTP path and its HOST/token requirements.
+    const child = spawn(process.execPath, [rootEntry], {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, VERDICT_MCP_TRANSPORT: "stdio" },
+    });
+    let stderr = "";
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+      if (stderr.includes("[verdict-mcp] ready")) {
+        child.kill("SIGTERM");
+        resolve();
+      }
+    });
+    child.on("error", reject);
+    const timer = setTimeout(() => {
+      child.kill("SIGTERM");
+      reject(new Error(`bin entry never became ready; stderr so far: ${stderr}`));
+    }, 15_000);
+    child.on("exit", () => clearTimeout(timer));
+  });
+});
