@@ -64,3 +64,30 @@ export async function serveHttp(factory: () => McpServer, env: NodeJS.ProcessEnv
     throw new Error("VERDICT_MCP_MAX_CONCURRENCY must be a positive integer");
   }
 
+  const matches = (candidate: string) => {
+    const given = Buffer.from(candidate);
+    return given.length === token.length && timingSafeEqual(given, token);
+  };
+  const authorized = (header: string | undefined, fromPath: string | undefined) => {
+    if (token.length === 0) return true;
+    // The path segment is compared raw, never URI-decoded: decoding throws on
+    // malformed escapes, and a throw here would take down the process.
+    if (fromPath !== undefined) return matches(fromPath);
+    return matches(header?.startsWith("Bearer ") ? header.slice(7) : "");
+  };
+
+  // On loopback, reject foreign Host/Origin headers so a web page cannot reach
+  // the server through DNS rebinding (the spec's Origin-validation MUST).
+  const onLoopback = isLoopbackHost(host);
+  const logError = (error: Error) => console.error(`[verdict-mcp] http: ${error.message}`);
+
+  const mcp = toNodeHandler(
+    createMcpHandler(factory, {
+      // The tool list never changes: refuse subscriptions/listen in-band
+      // instead of letting a client park an idle SSE stream on a slot.
+      maxSubscriptions: 0,
+      onerror: logError,
+    }),
+    { onerror: logError },
+  );
+
