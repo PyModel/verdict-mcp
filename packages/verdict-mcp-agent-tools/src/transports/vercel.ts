@@ -26,3 +26,35 @@ async function evaluate({ apiKey, model, state, questions, signal, providerOptio
   return response.json();
 }
 
+// Internal factory seam: tests provide evaluate without replacing ESM exports.
+export function createVercelDriver(evaluateRequest: Evaluation = evaluate): BuiltinDriver {
+  return {
+    name: "vercel",
+    isConfigured: (env) => Boolean(env.AI_GATEWAY_API_KEY),
+    assertConfigured(env) {
+      if (!this.isConfigured(env)) throw new Error("AI_GATEWAY_API_KEY is not set.");
+    },
+    create(env) {
+      this.assertConfigured(env);
+      const key = env.AI_GATEWAY_API_KEY!;
+      const providerOptions = zeroDataRetention(env.JEV_VERCEL_ZERO_DATA_RETENTION) ? { gateway: { zeroDataRetention: true as const } } : undefined;
+      return {
+        name: this.name,
+        async ask({ state, questions, model, signal }) {
+          const adaptedQuestions: [string, unknown][] = [];
+          for (const [id, question] of Object.entries(questions)) {
+            const q = question as { type: string; instructions?: unknown; criteria?: unknown };
+            adaptedQuestions.push([id, { type: q.type === "noul" ? "boolean" : q.type, instructions: q.instructions, criteria: q.criteria }]);
+          }
+          const effective = model.startsWith("typesafe-ai/") ? model : "typesafe-ai/jev";
+          let result: Awaited<ReturnType<Evaluation>>;
+          try {
+            result = await evaluateRequest({ apiKey: key, model: effective, state, questions: Object.fromEntries(adaptedQuestions), signal, ...(providerOptions ? { providerOptions } : {}) });
+          } catch (error) {
+            if (signal.aborted) throw signal.reason;
+            const status = (error as { statusCode?: unknown }).statusCode;
+            throw new Error(`Vercel AI Gateway ${typeof status === "number" ? `HTTP ${status}` : "request failed"} (response omitted)`);
+          }
+          const usage = result.usage;
+          if (usage !== undefined && (typeof usage !== "object" || usage === null || Array.isArray(usage))) {
+            throw new Error("Vercel AI Gateway invalid usage (response omitted)");
