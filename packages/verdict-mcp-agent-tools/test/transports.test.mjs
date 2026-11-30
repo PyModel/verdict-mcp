@@ -441,3 +441,37 @@ test("typesafe transport retries retriable statuses, honors Retry-After, and rep
   });
   assert.equal(calls, 1);
 
+  // An absent response.model falls back to the requested alias.
+  await withFetch(async () => Response.json({ answers, usage }), async () => {
+    const result = await askJev(driver, input);
+    assert.equal(result.ok, true);
+    assert.equal(result.model, input.model);
+  });
+
+  // Aborting during the backoff window rejects promptly instead of sleeping on.
+  const controller = new AbortController();
+  calls = 0;
+  await withFetch(async () => { calls++; return new Response("{}", { status: 429, headers: { "retry-after": "1" } }); }, async () => {
+    setTimeout(() => controller.abort(), 25);
+    const started = Date.now();
+    rejected(await askJev(driver, { ...input, signal: controller.signal }), "request_failed", /request failed/);
+    assert.ok(Date.now() - started < 500, "abort during backoff rejects promptly");
+  });
+});
+
+test("typesafe transport retries 408/409, parses HTTP-date Retry-After, and caps long hints", async () => {
+  const driver = typesafe.create({ TYPESAFE_API_KEY: "ts-secret" });
+  const ok = () => Response.json({ answers, usage, model: "jev-1.13.0" });
+
+  // 408 and 409 are retriable alongside 429 and 5xx.
+  let calls = 0;
+  await withFetch(async () => { calls++; return calls < 3 ? new Response("{}", { status: 408, headers: { "retry-after": "0" } }) : ok(); }, async () => {
+    assert.equal((await askJev(driver, input)).ok, true);
+  });
+  assert.equal(calls, 3);
+  calls = 0;
+  await withFetch(async () => { calls++; return calls < 2 ? new Response("{}", { status: 409, headers: { "retry-after": "0" } }) : ok(); }, async () => {
+    assert.equal((await askJev(driver, input)).ok, true);
+  });
+  assert.equal(calls, 2);
+
