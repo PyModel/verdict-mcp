@@ -98,3 +98,28 @@ test("verdict_classify routes support tickets and preserves external ids", { ski
     });
     const body = payload(result);
     assert.equal(body.tool, "verdict_classify");
+    assert.equal(body.results.length, 2);
+    assert.deepEqual(body.results.map((item) => item.id).sort(), ["crash", "refund"]);
+    const byId = Object.fromEntries(body.results.map((item) => [item.id, item]));
+    assert.equal(byId.refund.classification, "billing");
+    assert.equal(byId.crash.classification, "technical");
+    assert.equal(body.summary.invalid_response, 0);
+    for (const item of body.results) {
+      assert.deepEqual(Object.keys(item.probabilities).sort(), ["billing", "technical"]);
+      const values = Object.values(item.probabilities);
+      assert.ok(values.every((p) => Number.isFinite(p) && p >= 0 && p <= 1));
+      assert.ok(Math.abs(values.reduce((sum, p) => sum + p, 0) - 1) <= PROBABILITY_SUM_TOLERANCE);
+      const ranked = values.slice().sort((a, b) => b - a);
+      const selectedProbability = item.probabilities[item.classification];
+      assert.ok(selectedProbability >= ranked[0] - 1e-9);
+      assert.ok(Math.abs(item.top_probability - selectedProbability) <= 1e-9);
+      assert.ok(Math.abs(item.margin - (ranked[0] - ranked[1])) <= 1e-9);
+      assert.equal(
+        item.decision,
+        selectedProbability >= body.thresholds.auto_accept &&
+          ranked[0] - ranked[1] >= body.thresholds.minimum_margin ? "auto" : "review",
+      );
+    }
+  });
+});
+
