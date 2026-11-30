@@ -433,3 +433,34 @@ export function hasNonEmptyEvidence(items: Array<{ id: string; text: string }>):
   return items.some((item) => item.text.trim().length > 0);
 }
 
+const REGEX_WORKER_SOURCE = `
+import { parentPort, workerData } from "node:worker_threads";
+const { document, pattern, flags, maxCandidates, maxCandidateChars } = workerData;
+try {
+  const re = new RegExp(pattern, flags);
+  const seen = new Set();
+  const candidates = [];
+  let truncated = false;
+  let tooLong = 0;
+  for (const match of document.matchAll(re)) {
+    const value = match[0];
+    if (value.length === 0 || seen.has(value)) continue;
+    seen.add(value);
+    if (value.length > maxCandidateChars) { tooLong += 1; continue; }
+    if (candidates.length >= maxCandidates) { truncated = true; break; }
+    candidates.push(value);
+  }
+  parentPort.postMessage({ candidates, truncated, tooLong });
+} catch (error) {
+  parentPort.postMessage({ candidates: [], truncated: false, tooLong: 0, error: String(error && error.message ? error.message : error) });
+}
+`;
+
+/** Regex result shape: candidate substrings plus how the universe was capped. */
+export interface RegexResult {
+  candidates: string[];
+  truncated: boolean;
+  tooLong: number;
+  error: string | null;
+}
+
