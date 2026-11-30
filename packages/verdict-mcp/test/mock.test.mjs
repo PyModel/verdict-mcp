@@ -2126,3 +2126,44 @@ test("verdict_verify validates source answers against supplied evidence ids", as
     undefined, null, "a", {}, [],
     { choice: "a" },
     { choice: "alien", probabilities: { a: 1, b: 0, none: 0 } },
+    { choice: "a", probabilities: { a: 0.5, b: 0.5 } },
+    { choice: "a", probabilities: { a: 0.9, b: 0.9, none: 0 } },
+    { ...pick("a", SOURCE_KEYS), choice: 1 },
+  ];
+  for (const [i, source] of BAD_SOURCES.entries()) {
+    await checkAnswer("verdict_verify", { ...VERIFY_ARGS, evidence: TWO_EVIDENCE }, {
+      relation_claim0: relation,
+      ...(source === undefined ? {} : { source_claim0: source }),
+    }, (body) => {
+      // A bad source never invalidates the relation; it just yields null.
+      assert.equal(body.results[0].verdict, "verified");
+      assert.equal(body.results[0].supporting_evidence, null, `case ${i}`);
+    });
+  }
+});
+
+test("mathematically exact 0.01 sum deltas survive float comparison", async () => {
+  // 0.33 + 0.33 + 0.33 = 0.99, and |0.99 - 1| computes to 0.010000000000000009,
+  // which compares greater than a bare 0.01 in IEEE-754. The shared
+  // PROBABILITY_SUM_TOLERANCE must accept such distributions.
+  await checkAnswer("verdict_verify", VERIFY_ARGS, {
+    relation_claim0: { choice: "supports", confidence: null, probabilities: { supports: 0.33, contradicts: 0.33, says_nothing: 0.33 } },
+  }, (body) => {
+    assert.equal(body.results[0].status, undefined);
+    assert.equal(body.results[0].verdict, "verified");
+  });
+  await checkAnswer("verdict_classify", {
+    items: [{ id: "x", text: "hello" }],
+    classes: [
+      { id: "a", description: "greeting" },
+      { id: "b", description: "farewell" },
+      { id: "c", description: "other" },
+    ],
+  }, {
+    i0: { choice: "c0", probabilities: { c0: 0.33, c1: 0.33, c2: 0.33 } },
+  }, (body) => {
+    assert.equal(body.results[0].status, undefined);
+    assert.equal(body.results[0].classification, "a");
+  });
+});
+
