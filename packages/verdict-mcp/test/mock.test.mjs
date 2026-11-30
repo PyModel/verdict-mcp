@@ -550,3 +550,30 @@ test("verdict_noul fails closed on malformed answers without any auto classifica
   );
 });
 
+test("verdict_noul rejects blank propositions, low thresholds, and oversized batches", async () => {
+  await withMock(
+    () => ({}),
+    async (client) => {
+      const blank = await client.callTool({
+        name: "verdict_noul",
+        arguments: { propositions: ["   "] },
+      });
+      assert.equal(blank.isError, true);
+
+      const lowThreshold = await client.callTool({
+        name: "verdict_noul",
+        arguments: { propositions: ["A testable statement"], auto_accept: 0.5 },
+      });
+      assert.equal(lowThreshold.isError, true);
+
+      const oversized = await client.callTool({
+        name: "verdict_noul",
+        arguments: {
+          propositions: Array.from({ length: 65 }, () => "A testable statement"),
+        },
+      });
+      assert.equal(oversized.isError, true);
+    },
+  );
+});
+
