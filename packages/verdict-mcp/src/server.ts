@@ -1698,3 +1698,36 @@ function projectReviewHalf(
   const rawAction = reviewAction({ composite, safeToApply: safeToApply!, minConfidence, ...thresholds });
   const action = requireCompleteContext(rawAction, truncated);
 
+  // Reason codes cover every action path; limiting_rubrics names the rubric(s)
+  // that bound the decision: the null-confidence ones when confidence is
+  // unknown, every rubric tied at the minimum confidence when confidence is
+  // what blocks, and every rubric tied at the minimum favorability when the
+  // composite floor is what blocks (ties always included, never a lone winner).
+  const reasonCodes: string[] = [];
+  let limitingRubrics: string[] = [];
+  if (minConfidence === null) {
+    reasonCodes.push("unknown_confidence");
+    limitingRubrics = rubrics.filter((r) => valid[r].confidence === null);
+  } else if (minConfidence < thresholds.reviewAt) {
+    reasonCodes.push("confidence_below_review");
+    limitingRubrics = rubrics.filter((r) => valid[r].confidence === minConfidence);
+  }
+  if (safeToApply !== null && safeToApply < thresholds.reviewAt) reasonCodes.push("safe_to_apply_below_review");
+  if (rawAction !== "escalate") {
+    if (safeToApply !== null && safeToApply < thresholds.autoAccept) reasonCodes.push("safe_to_apply_below_auto_accept");
+    if (minConfidence !== null && minConfidence < thresholds.autoAccept) {
+      reasonCodes.push("confidence_below_auto_accept");
+      if (limitingRubrics.length === 0) limitingRubrics = rubrics.filter((r) => valid[r].confidence === minConfidence);
+    }
+    if (composite < thresholds.compositeFloor) {
+      reasonCodes.push("composite_below_floor");
+      // Tolerant equality: complementary scores (0.6 vs 1.4) are
+      // mathematically tied but differ by a float ulp after inversion.
+      if (limitingRubrics.length === 0) limitingRubrics = rubrics.filter((r) => Math.abs(favorability[r] - minFavorability) <= 1e-12);
+    }
+  }
+  if (truncated) reasonCodes.push("incomplete_context");
+  if (action === "auto") reasonCodes.push("accepted");
+  return { ...base, action, composite, reason_codes: reasonCodes, limiting_rubrics: limitingRubrics };
+}
+
