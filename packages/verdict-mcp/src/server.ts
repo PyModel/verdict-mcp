@@ -349,3 +349,38 @@ tools.registerTool(
       });
     }
 
+    const state = { content, purpose: purpose ?? null };
+    const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal);
+
+    const injection = validateNoulAnswer(answers.injection);
+    const substance = validateNoulAnswer(answers.substance);
+    const relevance = purpose ? validateNoulAnswer(answers.relevance) : undefined;
+    if (injection === null || substance === null || (purpose && relevance === null)) {
+      // A screening tool must fail closed: a missing or malformed answer must
+      // not be treated as a clean bill of health (injection ?? 0 would pass).
+      return text({
+        tool: "verdict_screen",
+        model: model,
+        provider,
+        status: "invalid_response",
+        probabilities: { injection: injection ?? null, substance: substance ?? null, relevance: relevance ?? null },
+        thresholds: { block_at: blockAt, review_at: reviewAt },
+        recommendation: { action: "review", reason: "missing or malformed answers; cannot screen safely" },
+        usage,
+      });
+    }
+
+    const recommendation = screenRecommendation({ injection, relevance: relevance ?? undefined, substance, blockAt, reviewAt });
+
+    return text({
+      tool: "verdict_screen",
+      model: model,
+      provider,
+      probabilities: { injection, substance, relevance: relevance ?? null },
+      thresholds: { block_at: blockAt, review_at: reviewAt },
+      recommendation,
+      usage,
+    });
+  },
+);
+
