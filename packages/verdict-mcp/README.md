@@ -99,7 +99,9 @@ npx -y @pymodel/verdict-mcp --http
 ```
 
 The HTTP server listens on `PORT` (default `8080`) at `/mcp`, with a health check at
-`/health`. `HOST` defaults to `127.0.0.1`.
+`/health`. If the port is taken (for example by the Verdict app), set `PORT` to a free
+port; startup fails with a clear `already in use` message. `HOST` defaults to
+`127.0.0.1`.
 
 | Variable | Purpose |
 | --- | --- |

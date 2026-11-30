@@ -136,6 +136,8 @@ npx -y @pymodel/verdict-mcp --http
 ```
 
 The server listens on `PORT` (default `8080`) at `/mcp`, with a health check at `/health`.
+If that port is taken (for example by the Verdict app), set `PORT` to a free port; startup
+fails with a clear `already in use` message instead of crashing.
 `HOST` defaults to `127.0.0.1`. Binding a non-loopback address requires
 `VERDICT_MCP_AUTH_TOKEN`; see the
 [server README](packages/verdict-mcp/README.md#http-mode) for path-token and concurrency
