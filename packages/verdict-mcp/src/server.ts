@@ -1399,3 +1399,35 @@ tools.registerTool(
 
     const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal);
 
+    const results = records.map((record, i) => {
+      const checks: Record<string, number> = {};
+      let invalid = false;
+      const read = (key: string, name: string) => {
+        const probability = validateNoulAnswer(answers[key]);
+        if (probability === null) invalid = true;
+        else checks[name] = probability;
+      };
+      if (record.value.trim() === "") read(`absence_${i}`, "absence");
+      else for (const name of Object.keys(AUDIT_CHECKS)) read(`check_${i}_${name}`, name);
+      const probabilities = Object.values(checks);
+      const pWrong = invalid ? null : probabilities.length > 0 ? Math.max(...probabilities) : null;
+      return {
+        id: record.id,
+        value: record.value,
+        checks,
+        p_wrong: pWrong,
+        ...(invalid ? { status: "invalid_response" as const } : {}),
+        action: invalid
+          ? ("invalid_response" as const)
+          : pWrong !== null && pWrong >= wrongAt
+            ? ("wrong" as const)
+            : ("ok" as const),
+      };
+    });
+
+    const flagged = results.filter((result) => result.action === "wrong").length;
+    const invalidCount = results.filter((result) => result.action === "invalid_response").length;
+    // Max-gated and fail closed: any fired flag or malformed answer escalates;
+    // a truncated source can only demote pass to review, never keep it.
+    const action = invalidCount > 0 || flagged > 0 ? "escalate" : truncated ? "review" : "pass";
+
