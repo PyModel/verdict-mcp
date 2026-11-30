@@ -166,3 +166,35 @@ pi extensions return `{ block, reason }` from the `tool_call` event. Create
 import { runHookGate } from "/path/to/verdict-mcp/packages/verdict-mcp/examples/hook-gate-adapter.mjs"
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent"
 
+export default function (pi: ExtensionAPI) {
+  pi.on("tool_call", async (event) => {
+    const reason = await runHookGate(
+      { hook_event_name: "PreToolUse", tool_name: event.toolName, tool_input: event.input },
+      ["/path/to/verdict-mcp/packages/verdict-mcp/examples/hook-gate.mjs", "--policy-file", "/path/to/policy.md"],
+    )
+    if (reason) return { block: true, reason }
+  })
+}
+```
+
+## Honesty and calibration
+
+A policy gate is not a security boundary: it is one judgment layer in front of
+the harness's own permission system, and a determined process can sometimes
+talk past a judge. The tool call text is untrusted input framed as facts, but
+framing is mitigation, not a guarantee. Deferring is not approval or assurance
+of safety. The shared adapter bounds stdout and runtime, handles pipe/spawn
+and JSON errors, and ignores nonzero exits: failures return no decision.
+
+Before trusting a threshold, run a small reproducible experiment: capture real
+hook payloads (the `--dry-run` output shape), label each with your own
+allow/block/unsure call, then sweep `--block-threshold` and count false denies
+(calls blocked that should have run) and misses (calls that ran but should
+have been blocked). Repeat with a pinned `VERDICT_MCP_MODEL` before making claims;
+a tiny sample is only a smoke test. Expect roughly a second per judged call —
+process spawn plus one Jev round trip — which is why the matcher and `--skip`
+layers exist: judge the few, not the many.
+
+Offline adapter checks run as part of `npm test`. They use controlled
+responses and establish integration behavior, not model accuracy; no quality
+or latency benchmark is claimed by the fixtures.
