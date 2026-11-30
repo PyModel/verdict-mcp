@@ -204,3 +204,38 @@ test("resolvePolicyThresholds fills and validates the threshold pair", () => {
   assert.throws(() => resolvePolicyThresholds(1.2), /0 <= review_at <= auto_accept <= 1/);
 });
 
+test("reviewComposite weights rubrics and inverts test gap and blast radius", () => {
+  const perfect = reviewComposite({ correctness: 2, specMatch: 2, testGap: 0, blastRadius: 0 });
+  assert.ok(Math.abs(perfect - 1) < 1e-9);
+  const worst = reviewComposite({ correctness: 0, specMatch: 0, testGap: 2, blastRadius: 2 });
+  assert.ok(Math.abs(worst - 0) < 1e-9);
+  // out-of-range scores are clamped, never extrapolated
+  const clamped = reviewComposite({ correctness: 9, specMatch: 3, testGap: -1, blastRadius: -5 });
+  assert.ok(Math.abs(clamped - perfect) < 1e-9);
+  // weights: correctness 0.4, spec match 0.3, tests 0.15, blast 0.15.
+  // Good tests and tiny blast contribute fully, so zero them to isolate correctness.
+  const mid = reviewComposite({ correctness: 2, specMatch: 0, testGap: 2, blastRadius: 2 });
+  assert.ok(Math.abs(mid - 0.4) < 1e-9);
+});
+
+test("reviewAction gates auto on safe_to_apply, min confidence, and composite floor", () => {
+  const pass = { composite: 0.9, safeToApply: 0.95, minConfidence: 0.9 };
+  assert.equal(reviewAction({ ...pass, autoAccept: 0.8, reviewAt: 0.5, compositeFloor: 0.7 }), "auto");
+  // composite below the floor demotes to review, not escalate
+  assert.equal(reviewAction({ ...pass, composite: 0.5, autoAccept: 0.8, reviewAt: 0.5, compositeFloor: 0.7 }), "review");
+  // a higher floor is respected
+  assert.equal(reviewAction({ ...pass, composite: 0.75, autoAccept: 0.8, reviewAt: 0.5, compositeFloor: 0.8 }), "review");
+  // low safe_to_apply or low min confidence escalates via review_at
+  assert.equal(reviewAction({ ...pass, safeToApply: 0.4, autoAccept: 0.8, reviewAt: 0.5, compositeFloor: 0.7 }), "escalate");
+  assert.equal(reviewAction({ ...pass, minConfidence: 0.2, autoAccept: 0.8, reviewAt: 0.5, compositeFloor: 0.7 }), "escalate");
+  // between review_at and auto_accept reviews
+  assert.equal(reviewAction({ ...pass, safeToApply: 0.6, autoAccept: 0.8, reviewAt: 0.5, compositeFloor: 0.7 }), "review");
+});
+
+test("reviewAction treats unknown confidence as escalate even at zero thresholds", () => {
+  const pass = { composite: 0.9, safeToApply: 0.95, minConfidence: null };
+  // A bare zero coercion would satisfy auto_accept 0 and review_at 0.
+  assert.equal(reviewAction({ ...pass, autoAccept: 0, reviewAt: 0, compositeFloor: 0 }), "escalate");
+  assert.equal(reviewAction({ ...pass, autoAccept: 0.8, reviewAt: 0.5, compositeFloor: 0.7 }), "escalate");
+});
+
