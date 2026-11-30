@@ -529,3 +529,44 @@ const AUDIT_SOURCE =
   "Invoice INV-7734. Order placed 2026-09-01. Total $1,240.00 USD. " +
   "Payment due 2026-10-15. Late fee 1.5% per month. Support: billing@example.com.";
 
+test("verdict_audit separates clean values from planted failure modes", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    const result = await client.callTool({
+      name: "verdict_audit",
+      arguments: {
+        source: AUDIT_SOURCE,
+        wrong_at: 0.7,
+        records: [
+          { id: "total", request: "The invoice total amount", value: "$1,240.00" },
+          { id: "currency", request: "The billing currency", value: "EUR" },
+          { id: "due_date_off_target", request: "The payment due date in YYYY-MM-DD", value: "2026-09-01" },
+          { id: "late_fee", request: "The late fee policy", value: "" },
+          { id: "due_date_format", request: "The payment due date in YYYY-MM-DD", value: "10/15/2026" },
+        ],
+      },
+    });
+    const body = payload(result);
+    assert.equal(body.tool, "verdict_audit");
+    assert.equal(body.action, "escalate");
+    assert.equal(body.summary.flagged, 4);
+    assert.equal(body.summary.invalid, 0);
+    const by = Object.fromEntries(body.records.map((r) => [r.id, r]));
+    // Clean value passes: the true total, verbatim from the source.
+    assert.equal(by.total.action, "ok");
+    assert.ok(by.total.p_wrong < 0.7);
+    // Fabricated currency: flagged wrong, with the hallucinated check fired.
+    // (Which fired check is the max varies run to run — incomplete is an equally
+    // valid read of a value that fails to capture what the source supports.)
+    assert.equal(by.currency.action, "wrong");
+    assert.ok(by.currency.checks.hallucinated >= 0.7);
+    // Off-target: the order date answered a due-date question; the value exists in
+    // the source, so this must not classify as hallucinated.
+    assert.equal(by.due_date_off_target.action, "wrong");
+    // Omission: empty late fee, but the source states one.
+    assert.equal(by.late_fee.action, "wrong");
+    assert.ok(by.late_fee.checks.absence >= 0.7);
+    // Format: the right due date in the wrong shape.
+    assert.equal(by.due_date_format.action, "wrong");
+  });
+});
+
