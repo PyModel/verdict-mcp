@@ -68,3 +68,39 @@ source. Run `npm run build` after changing `src/` if you are working from a shel
 
 These are review criteria, not preferences:
 
+1. **Fail closed.** A malformed or missing model answer must surface as
+   `status: "invalid_response"` with a safe action. Never turn it into a pass, an empty
+   result, or a default verdict.
+2. **Bound every input.** New arguments need explicit caps and aggregate budgets. Text is
+   truncated with a visible marker, and truncated evidence must demote `auto`.
+3. **Keep arithmetic in code.** Probabilities, score means, margins, thresholds, and policy
+   actions belong in `src/lib.ts` with unit tests. Do not ask the model to do math the
+   harness can do.
+4. **Question text is prompt surface.** Put untrusted material in `state`, never in
+   `instructions` or criteria. Frame questions so a "yes" is unambiguous.
+5. **Exact schemas.** Unknown top-level and fixed nested arguments are rejected. Use Zod
+   schemas with `.strict()`; do not silently coerce.
+6. **No new runtime dependencies** without an issue and a supply-chain review. The server
+   deliberately keeps its dependency surface small.
+7. **No secrets, tokens, private paths, or generated artifacts** in commits.
+8. **Docs track behavior.** A tool-surface change updates the skill reference and README
+   in the same pull request.
+
+## Tests
+
+- Add an offline test for every behavioral change, especially failure paths.
+- Bug fixes need a test that fails before the fix and passes after it.
+- Use the existing mock harness for anything that would otherwise need a live model.
+- Live tests are opt-in and must not become required for a normal `npm test`.
+- Run the full suite locally before opening a pull request.
+
+## Commits
+
+Use [Conventional Commits](https://www.conventionalcommits.org/):
+
+```text
+feat(server): add verdict_retrieve tool
+fix(http): reject path tokens with reserved characters
+docs(skill): clarify verdict_gate evidence separation
+```
+
