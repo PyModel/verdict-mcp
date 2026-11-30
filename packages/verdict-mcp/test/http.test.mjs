@@ -152,3 +152,40 @@ test("--http advertises a static tool list and refuses subscriptions/listen with
   }
 });
 
+test("--http sheds load with 429 past VERDICT_MCP_MAX_CONCURRENCY", async () => {
+  const { url, stop } = await startHttp({ VERDICT_MCP_MAX_CONCURRENCY: "1", VERDICT_MCP_AUTH_TOKEN: TOKEN });
+  // Hold the one permitted slot open mid-body: raw socket, headers sent, body withheld.
+  const held = connect({ host: url.hostname, port: Number(url.port) });
+  await once(held, "connect");
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  held.write(
+    `POST ${url.pathname} HTTP/1.1\r\nHost: ${url.host}\r\nAuthorization: Bearer ${TOKEN}\r\n` +
+    `Content-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: ${body.length}\r\n\r\n`,
+  );
+  const post = (headers) =>
+    new Promise((resolve, reject) => {
+      const req = request(url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          ...headers,
+        },
+      }, (res) => { res.resume(); resolve(res.statusCode); });
+      req.on("error", reject);
+      req.end(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }));
+    });
+  const authed = () => post({ authorization: `Bearer ${TOKEN}` });
+  // Bounded retry: the slot frees when the held response is written, which can
+  // land just after the first probe observes the headers.
+  const authedEventually = async () => {
+    for (let i = 0; i < 20; i++) {
+      if ((await authed()) === 200) return 200;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return await authed();
+  };
+  try {
+    // Auth is checked before the cap: a bad credential gets 401 even when full.
+    assert.equal(await post({ authorization: "Bearer wrong-token" }), 401);
+    assert.equal(await post({}), 401);
