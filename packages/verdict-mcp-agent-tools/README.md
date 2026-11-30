@@ -54,3 +54,24 @@ const reply = await transport.ask({
 });
 ```
 
+`JEV_API_KEY` is optional and is sent as a bearer token when set. The local transport
+bounds the whole request with `VERDICT_MCP_REQUEST_TIMEOUT_MS` (default `60000`), retries
+`408`, `409`, `429`, and `5xx` up to `VERDICT_MCP_MAX_ATTEMPTS` (default `3`), and rejects
+response bodies over 1 MB. The TypeSafe transport retries the same transient statuses; the
+other providers do not retry.
+
+## Development
+
+```bash
+npm ci
+npm run build
+npm test
+```
+
+Run these from the repository root with `-w @pymodel/verdict-mcp-agent-tools`, or from
+this directory after install.
+
+## License
+
+MIT © [PyModel LLC](https://pymodel.com). See
+[LICENSE](https://github.com/PyModel/verdict-mcp/blob/main/LICENSE).
