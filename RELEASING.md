@@ -80,6 +80,12 @@ gh release create v0.15.0 --generate-notes --title "v0.15.0"
 Use the server version for the repository tag. If only `agent-tools` changed, tag
 `agent-tools-vX.Y.Z` instead and say so in the release notes.
 
+> [!WARNING]
+> Moving a tag that has already been pushed rewrites what that version means. Clones that
+> fetched the old tag must run `git fetch --tags --force origin` and
+> `git reset --hard origin/main` (or re-clone); a normal `git fetch` refuses with
+> `would clobber existing tag`. Prefer a new tag for future releases.
+
 ## Rollback
 
 npm does not allow republishing a version. If a release is broken:
