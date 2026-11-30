@@ -1908,3 +1908,43 @@ tools.registerTool(
         .max(MAX_REVIEW_FILES)
         .optional()
         .describe(
+          `Per-file review: one { path, diff } per file. The rubric is asked once per file, all in one request; ` +
+            `the whole change is auto only when every file is auto, and the review names the limiting file and rubric. ` +
+            `Each file's spec_match question uses only its relevant part of the request; requirements handled by other files do not reduce its score. ` +
+            `Each diff is truncated at ${MAX_REVIEW_DOC_CHARS} chars; up to ${MAX_REVIEW_FILES} files, and request + ` +
+            `tests + all diffs together must stay within ${MAX_REVIEW_FILES_TOTAL_CHARS.toLocaleString("en-US")} chars. Provide exactly one of diff or files.`,
+        ),
+      claims: z
+        .array(z.string().min(1))
+        .min(1)
+        .max(MAX_GATE_CLAIMS)
+        .describe(`Completion claims to check against evidence, each truncated at ${MAX_CLAIM_CHARS} chars. Up to ${MAX_GATE_CLAIMS} per call.`),
+      evidence: evidenceSchema.refine((value) => hasNonEmptyEvidence(normalizeEvidence(value as never)), {
+        message: "verdict_gate requires at least one evidence item with non-empty text.",
+      }),
+      tests: z.string().optional().describe("Reported test output for the patch review. Truncated at the same cap."),
+      auto_accept: z
+        .number()
+        .min(0)
+        .max(1)
+        .optional()
+        .describe("Review and per-claim confidence at or above this may stand automatically. Default 0.8."),
+      review_at: z
+        .number()
+        .min(0)
+        .max(1)
+        .optional()
+        .describe("Score, safe_to_apply, or per-claim confidence below this escalates. Must be <= auto_accept. Default min(0.5, auto_accept)."),
+      composite_floor: z
+        .number()
+        .min(0)
+        .max(1)
+        .optional()
+        .describe("Weighted composite at or above this is required for auto. Default 0.7."),
+    }),
+  },
+  async ({ request, diff, files, claims, evidence: rawEvidence, tests, auto_accept, review_at, composite_floor }, ctx) => {
+    const { autoAccept, reviewAt } = resolvePolicyThresholds(auto_accept ?? 0.8, review_at);
+    const compositeFloor = composite_floor ?? DEFAULT_COMPOSITE_FLOOR;
+    const evidence = normalizeEvidence(rawEvidence as never);
+
