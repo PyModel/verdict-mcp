@@ -1304,3 +1304,41 @@ const AUDIT_CHECKS: Record<string, { question: string; yes: string; no: string }
   },
 };
 
+const AUDIT_ABSENCE = {
+  question:
+    "`records[i].value` is empty. Does the `source` contain what `records[i].request` asks for, making the empty result wrong?",
+  yes: "a value was wrongly omitted",
+  no: "returning nothing is correct",
+};
+
+tools.registerTool(
+  "verdict_audit",
+  {
+    title: "Audit extracted values against their source text",
+    description:
+      "Audit extracted values against the text they claim to come from, before the values are trusted: one request with a " +
+      "per-value failure-mode battery (hallucinated / off-target / incomplete / wrong format, each framed so true = something " +
+      "is wrong) plus a dedicated omission check for empty values. Any value's P(wrong) at wrong_at escalates the whole audit; " +
+      "max-gated, never averaged. For multimodal intake: run your vision or ASR model first to produce a dense transcript of the " +
+      "image, scan, or recording, screen that transcript with verdict_screen, then audit the extracted values against it here — the " +
+      "tool never sees pixels or audio, it audits two text artifacts against each other. Schema validation catches structural " +
+      "errors; it can flag a schema-valid fabrication against the supplied source text — "
+      + "a limited cross-check, not verification of the original.",
+    inputSchema: strictShape({
+      source: z
+        .string()
+        .min(1)
+        .describe(
+          `The text the values claim to come from: a document, or the dense transcript a vision or ASR model produced. ` +
+            `Truncated at ${MAX_REVIEW_DOC_CHARS.toLocaleString("en-US")} chars.`,
+        ),
+      records: z
+        .array(
+          z
+            .object({
+              id: z.string().regex(/^[a-z][a-z0-9_-]*$/).max(64).describe("Short identifier for this value (e.g. 'due_date')."),
+              request: z
+                .string()
+                .min(1)
+                .max(MAX_AUDIT_REQUEST_CHARS)
+                .describe("What was to be extracted, in one sentence (e.g. 'the due date in YYYY-MM-DD')."),
