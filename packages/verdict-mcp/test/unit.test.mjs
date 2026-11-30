@@ -137,3 +137,33 @@ test("catalog and batch caps stay within Jev limits", () => {
   assert.ok(MAX_ITEMS >= 2 && MAX_ITEMS <= 255);
 });
 
+test("contradictsRecommendation flags only the recommended candidate", () => {
+  const checks = [
+    { candidate: "a", requirement: 0, answer: "contradicted" },
+    { candidate: "a", requirement: 1, answer: "supported" },
+    { candidate: "b", requirement: 0, answer: "contradicted" },
+    { candidate: "a", requirement: 2, answer: "unknown" },
+  ];
+  assert.deepEqual(contradictsRecommendation(checks, "a"), [0]);
+  assert.deepEqual(contradictsRecommendation(checks, "b"), [0]); // b also contradicts req 0
+  assert.deepEqual(contradictsRecommendation([], "a"), []);
+});
+
+test("decide caps stay sane", () => {
+  assert.ok(MAX_CANDIDATES_DECIDE >= 2 && MAX_CANDIDATES_DECIDE <= 10);
+  assert.ok(Object.keys(DECIDE_ESCAPE_HATCHES).length === 3);
+});
+
+// verdict_rerank / verdict_compare / verdict_extract helpers
+import {
+  ASPECT_RELATIONS,
+  COMPARE_RELATIONS,
+  MAX_COMPARE_ASPECTS,
+  MAX_EXTRACT_CANDIDATE_CHARS,
+  MAX_EXTRACT_CANDIDATES,
+  MAX_EXTRACT_FIELDS,
+  MAX_RERANK_CANDIDATES,
+  MAX_RERANK_TOTAL_CHARS,
+  rerankByScore,
+} from "../dist/lib.js";
+
