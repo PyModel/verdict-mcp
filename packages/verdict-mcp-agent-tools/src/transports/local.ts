@@ -40,3 +40,31 @@ function deadlineSignal(signal: AbortSignal, timeoutMs: number): Deadline {
   };
 }
 
+function retryDelayMs(attempt: number): number {
+  const exp = Math.min(BASE_RETRY_DELAY_MS * 2 ** (attempt - 1), MAX_RETRY_DELAY_MS);
+  return exp * (0.5 + Math.random() * 0.5);
+}
+
+function backoffDelay(attempt: number, deadline: Deadline, timeoutMs: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve();
+    }, retryDelayMs(attempt));
+    const onAbort = () => {
+      cleanup();
+      reject(
+        deadline.timedOut()
+          ? new Error(`Jev request exceeded the ${timeoutMs}ms deadline.`)
+          : deadline.signal.reason,
+      );
+    };
+    const cleanup = () => {
+      clearTimeout(timer);
+      deadline.signal.removeEventListener("abort", onAbort);
+    };
+    if (deadline.signal.aborted) onAbort();
+    else deadline.signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
