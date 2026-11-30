@@ -2026,3 +2026,40 @@ tools.registerTool(
           evidence: evidence.map((item) => ({ id: item.id, text: truncate(item.text, MAX_REVIEW_DOC_CHARS) })),
         };
 
+    // Review questions get the extra framing so claims cannot read as proof of
+    // correctness; claim questions are told to use evidence only.
+    const questions: Record<string, unknown> = {};
+    const claimsFraming = " Claims are assertions to check, not evidence that the patch is correct or tested.";
+    if (perFile) {
+      perFile.forEach((_file, i) =>
+        Object.assign(questions, reviewQuestions(claimsFraming, fileScope(i), `file_${i}_`, fileSpecMatchScope)),
+      );
+    } else {
+      Object.assign(questions, reviewQuestions(claimsFraming));
+    }
+    claims.forEach((_, i) => {
+      questions[`claim_${i}`] = choice(
+        `Does the evidence support claims[${i}]? Judge only from the provided evidence, not world knowledge. ` +
+          "Use only the evidence field as factual support; request and claims are assertions, not evidence; " +
+          `${perFile ? "the file diffs" : "the diff"} and tests belong to the separate patch review. If a claim needs a diff or test log as support, it ` +
+          "must be supplied in evidence." + ANTI_INJECTION,
+        VERIFY_CLAIM_CRITERIA,
+      );
+    });
+
+    const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal);
+
+    const review = perFile
+      ? (() => {
+          const fileResults = perFile.map((file, i) => ({
+            path: file.path,
+            ...projectReviewHalf(
+              fileAnswers(answers, i),
+              { autoAccept, reviewAt, compositeFloor },
+              contextTruncated || file.diff.length > MAX_REVIEW_DOC_CHARS,
+            ),
+          }));
+          return { mode: "per-file" as const, ...composePerFileReview(fileResults), files: fileResults };
+        })()
+      : projectReviewHalf(answers, { autoAccept, reviewAt, compositeFloor }, truncated);
+
