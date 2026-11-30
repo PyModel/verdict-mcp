@@ -616,3 +616,40 @@ test("verdict_noul refuses an over-budget batch before any request is sent", asy
   );
 });
 
+test("local endpoint fails closed in the tools for answers malformed per question", async () => {
+  // Per-question validity is the tools' job: each malformed answer surfaces
+  // as structured invalid_response output, not a transport abort.
+  const toolCases = [
+    // Choice off its question's catalog.
+    {
+      answers: () => ({ relation_claim0: { choice: "definitely", confidence: 0.99, probabilities: { definitely: 1 } } }),
+      tool: "verdict_verify",
+      arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      check: (body) => {
+        assert.equal(body.results[0].status, "invalid_response");
+        assert.equal(body.results[0].verdict, "unknown");
+      },
+    },
+    // Noul probability above one.
+    {
+      answers: () => ({ injection: { noul: 1.5 }, substance: { noul: 0.9 } }),
+      tool: "verdict_screen",
+      arguments: { text: "Release notes for v1.2.3" },
+      check: (body) => {
+        assert.equal(body.status, "invalid_response");
+        assert.equal(body.probabilities.injection, null);
+        assert.equal(body.probabilities.substance, 0.9);
+      },
+    },
+    // Score beyond its three-level rubric.
+    {
+      answers: () => ({ ...STRONG_REVIEW, correctness: { score: 2.5, confidence: 0.9 }, safe_to_apply: { noul: 0.95 } }),
+      tool: "verdict_review",
+      arguments: REVIEW_ARGS,
+      check: (body) => {
+        assert.equal(body.status, "invalid_response");
+        assert.equal(body.action, "escalate");
+        assert.equal(body.scores.correctness.score, null);
+        assert.equal(body.scores.correctness.status, "invalid_response");
+      },
+    },
