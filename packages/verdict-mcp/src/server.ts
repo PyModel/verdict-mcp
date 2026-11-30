@@ -1074,3 +1074,41 @@ tools.registerTool(
       };
     };
 
+    const overall = shape(answers.overall);
+    const aspectResults = aspects.map((aspect, i) => ({ aspect, ...shape(answers[`aspect_${i}`]) }));
+
+    return text({
+      tool: "verdict_compare",
+      model: model,
+      provider,
+      overall,
+      aspects: aspectResults,
+      thresholds: { auto_accept: autoAccept, minimum_margin: minMargin },
+      usage,
+    });
+  },
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// verdict_extract
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Caller-supplied regex runs in a throwaway worker with a hard deadline, so a
+// catastrophic backtracking pattern can never hang the MCP server itself.
+tools.registerTool(
+  "verdict_extract",
+  {
+    title: "Extract fields by regex, Jev picks the right match",
+    description:
+      "Extract structured fields from a document with Jev as the picker, not the generator: your regex " +
+      "finds candidate substrings in code, Jev chooses which candidate is the field's true value, and the result is " +
+      "returned verbatim — never model-generated text. Fields with zero regex matches never reach the model " +
+      "(not_found); if no field has matches, no API call is made. Ambiguous picks are flagged for review. Use for prices, dates, version numbers, " +
+      "IDs, and anything with a recognizable shape; keep documents bounded.",
+    inputSchema: strictShape({
+      document: z.string().min(1).max(50000).describe("The document to extract from. Rejected above 50,000 characters."),
+      fields: z
+        .array(
+          z.object({
+            id: z.string().regex(/^[a-z][a-z0-9_-]*$/).max(64).describe("Field name, e.g. 'price' or 'version'."),
+            pattern: z.string().min(1).max(500).describe("JavaScript regex source (without delimiters) that matches candidate values. Runs in a sandboxed worker with a hard timeout."),
