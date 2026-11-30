@@ -530,3 +530,37 @@ tools.registerTool(
     const state = { query, candidates };
     const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal);
 
+    const exists = validateNoulAnswer(answers.exists);
+    const best = validateChoiceAnswer(answers.best, candidates.map((c) => c.id));
+    if (exists === null || best === null) {
+      // A missing exists/best answer must not be read as "no match" (exists ?? 0)
+      // or "no ranking": surface the protocol failure instead.
+      return text({
+        tool: "verdict_find",
+        model: model,
+        provider,
+        query,
+        status: "invalid_response",
+        exists: exists ?? null,
+        exists_verdict: null,
+        top: [],
+        reason: "missing or malformed best or exists answer; cannot rank safely",
+        usage,
+      });
+    }
+    const ranked = rankCandidates(candidates, best.probabilities).slice(0, topK);
+
+    return text({
+      tool: "verdict_find",
+      model: model,
+      provider,
+      query,
+      exists,
+      exists_verdict: existsVerdict(exists),
+      top: ranked.map((c) => ({ id: c.id, probability: Number(c.probability.toFixed(4)), text: c.text })),
+      usage,
+    });
+  },
+);
+
+
