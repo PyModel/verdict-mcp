@@ -564,3 +564,44 @@ tools.registerTool(
 );
 
 
+// ─────────────────────────────────────────────────────────────────────────────
+// verdict_classify
+// ─────────────────────────────────────────────────────────────────────────────
+tools.registerTool(
+  "verdict_classify",
+  {
+    title: "Classify items against a shared label set",
+    description:
+      "Assign each item to one class from a shared catalog with Jev, in one batched request: " +
+      "the class catalog is sent once and every item becomes an independent Choice question. " +
+      "Returns per item: the chosen class, the full distribution, confidence, winner-to-runner-up margin, " +
+      "and an auto-versus-review decision. Auto requires both a high top probability (default 0.85) and a " +
+      "clear margin (default 0.50); everything else is flagged for review. Include a manual_review class " +
+      "in the catalog if you want an explicit escape hatch; the tool never invents one.",
+    inputSchema: strictShape({
+      items: z
+        .array(z.object({ id: z.string().optional(), text: z.string() }).strict())
+        .min(1)
+        .max(MAX_ITEMS)
+        .describe(`Items to classify. Text is truncated at ${MAX_ITEM_CHARS} characters; send bounded excerpts, not whole documents.`),
+      classes: z
+        .array(z.object({ id: z.string().optional(), description: z.string() }).strict())
+        .min(2)
+        .max(MAX_CLASSES)
+        .describe(
+          "Shared class catalog. Strong descriptions carry the decision: a precise definition, " +
+          "what belongs, what does not, precedence over overlapping classes, and a short example.",
+        ),
+      purpose: z.string().optional().describe("What this classification is for; shared across all items."),
+      context: z
+        .union([z.string(), z.record(z.string(), z.any())])
+        .optional()
+        .describe("Shared context available to every item's judgment: policies, catalogs, anything stable."),
+      auto_accept: z.number().min(0).max(1).optional().describe("Minimum top probability for auto. Default 0.85."),
+      minimum_margin: z.number().min(0).max(1).optional().describe("Minimum winner-to-runner-up gap for auto. Default 0.5."),
+    }),
+  },
+  async ({ items: rawItems, classes: rawClasses, purpose, context, auto_accept, minimum_margin }, ctx) => {
+    const autoAccept = auto_accept ?? 0.85;
+    const minMargin = minimum_margin ?? 0.5;
+
