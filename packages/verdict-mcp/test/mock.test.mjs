@@ -1430,3 +1430,38 @@ test("verdict_review per-file mode names the limiting file and rubric when one f
   });
 });
 
+test("verdict_review requires exactly one of diff or files", async () => {
+  await withMock(() => ({}), async (client) => {
+    const both = await client.callTool({
+      name: "verdict_review",
+      arguments: { ...FILES_ARGS, diff: "+ stray whole-change diff" },
+    });
+    assert.equal(both.isError, true);
+    assert.match(JSON.parse(both.content[0].text).error, /exactly one of diff/);
+    const neither = await client.callTool({
+      name: "verdict_review",
+      arguments: { request: FILES_ARGS.request, tests: "irrelevant" },
+    });
+    assert.equal(neither.isError, true);
+    assert.match(JSON.parse(neither.content[0].text).error, /exactly one of diff/);
+  });
+});
+
+test("verdict_review per-file mode rejects a combined budget overrun without a request", async () => {
+  await withMock(() => ({}), async (client, requests) => {
+    const result = await client.callTool({
+      name: "verdict_review",
+      arguments: {
+        ...FILES_ARGS,
+        files: [
+          { path: "big/a.ts", diff: "+ " + "a".repeat(150_000) },
+          { path: "big/b.ts", diff: "+ " + "b".repeat(60_000) },
+        ],
+      },
+    });
+    assert.equal(result.isError, true);
+    assert.match(JSON.parse(result.content[0].text).error, /combined budget/);
+    assert.equal(requests.length, 0);
+  });
+});
+
