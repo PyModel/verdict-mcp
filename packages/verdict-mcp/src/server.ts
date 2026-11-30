@@ -677,3 +677,36 @@ tools.registerTool(
 
     const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal);
 
+    const keyToExternal = new Map(classes.map((c) => [c.key, c.external]));
+    const results = items.map((item) => {
+      const answer = validateChoiceAnswer(answers[item.key], classes.map((c) => c.key));
+
+      if (!answer) {
+        return {
+          id: item.external,
+          status: "invalid_response" as const,
+          classification: null,
+          probabilities: null,
+          confidence: null,
+          margin: null,
+          decision: "review" as const,
+        };
+      }
+
+      const values = Object.values(answer.probabilities);
+      const ranked = values.slice().sort((a, b) => b - a);
+      const margin = ranked.length >= 2 ? ranked[0] - ranked[1] : 0;
+      const topProbability = answer.probabilities[answer.choice];
+      return {
+        id: item.external,
+        classification: keyToExternal.get(answer.choice) ?? answer.choice,
+        probabilities: Object.fromEntries(
+          classes.map((c) => [c.external, answer.probabilities[c.key] ?? 0]),
+        ),
+        confidence: answer.confidence,
+        margin,
+        top_probability: topProbability,
+        decision: classificationDecision(topProbability, margin, autoAccept, minMargin),
+      };
+    });
+
