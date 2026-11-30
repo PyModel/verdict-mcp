@@ -270,3 +270,37 @@ tools.registerTool(
         };
       }
       const sameSubject = validateNoulAnswer(answers[`subject_${claim.id}`]);
+      const relationVerdict = RELATION_TO_VERDICT[relation.choice];
+      const offSubject = relationVerdict === "contradicted" && sameSubject !== null && sameSubject < subjectAt;
+      const unknownSubject = relationVerdict === "contradicted" && sameSubject === null;
+      return {
+        id: claim.id,
+        claim: claim.text,
+        verdict: offSubject ? "unsupported" : relationVerdict,
+        ...(offSubject ? { relation_verdict: relationVerdict } : {}),
+        probabilities: relation.probabilities ?? null,
+        confidence,
+        action: confidence === null || offSubject || unknownSubject ? "review" : verifyAction(confidence, autoAccept),
+        supporting_evidence: source && source.choice !== noEvidenceKey ? source.choice : null,
+        same_subject: sameSubject,
+      };
+    });
+
+    return text({
+      tool: "verdict_verify",
+      model: model,
+      provider,
+      auto_accept: autoAccept,
+      subject_at: subjectAt,
+      summary: {
+        verified: results.filter((r) => r.verdict === "verified").length,
+        contradicted: results.filter((r) => r.verdict === "contradicted").length,
+        unsupported: results.filter((r) => r.verdict === "unsupported").length,
+        needs_review: results.filter((r) => r.action === "review").length,
+      },
+      results,
+      usage,
+    });
+  },
+);
+
