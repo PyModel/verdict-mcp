@@ -2095,3 +2095,42 @@ tools.registerTool(
       results,
     };
 
+    const action = worstAction([review.action, verification.action]);
+    const reasonCodes: string[] = [];
+    if (truncated) reasonCodes.push("incomplete_context");
+    if (review.status === "invalid_response" || verification.summary.invalid_response > 0) reasonCodes.push("invalid_response");
+    // The review half's specific reason codes (unknown confidence, threshold
+    // and composite misses, safe_to_apply) surface at the top level too, so a
+    // gate consumer never has to open review.reason_codes to learn why.
+    for (const code of review.reason_codes) {
+      if (code !== "invalid_response" && code !== "incomplete_context" && code !== "accepted") reasonCodes.push(code);
+    }
+    if (review.action === "escalate") reasonCodes.push("review_escalated");
+    if (review.action === "review") reasonCodes.push("review_required");
+    if (verification.summary.contradicted > 0) reasonCodes.push("claims_contradicted");
+    if (verification.summary.unsupported > 0) reasonCodes.push("claims_unsupported");
+    const confidences = results.filter((r) => r.status !== "invalid_response").map((r) => r.confidence ?? -1);
+    if (confidences.some((c) => c < reviewAt)) reasonCodes.push("claim_confidence_low");
+    if (confidences.some((c) => c >= reviewAt && c < autoAccept)) reasonCodes.push("claim_confidence_below_auto_accept");
+    if (action === "auto") reasonCodes.push("accepted");
+
+    return text({
+      tool: "verdict_gate",
+      model,
+      provider,
+      truncated,
+      action,
+      reason_codes: reasonCodes,
+      review,
+      verification,
+      usage,
+    });
+  },
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Boot lives in index.ts (the `verdict-mcp` bin and the package root import).
+// This module is deliberately side-effect-free beyond tool registration:
+// importing it never starts a transport. Embedders use it directly via
+// `verdict-mcp/server`.
+// ─────────────────────────────────────────────────────────────────────────────
