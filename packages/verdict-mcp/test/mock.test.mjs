@@ -1233,3 +1233,53 @@ test("verdict_audit asks only the omission question for an empty value", async (
   });
 });
 
+test("verdict_audit fails closed on a malformed answer", async () => {
+  await withMock(() => ({
+    check_0_hallucinated: { noul: 0.01 }, check_0_off_target: { noul: "high" }, check_0_incomplete: { noul: 0.01 }, check_0_format: { noul: 0.01 },
+    check_1_hallucinated: { noul: 0.01 }, check_1_off_target: { noul: 0.01 }, check_1_incomplete: { noul: 0.01 }, check_1_format: { noul: 0.01 },
+  }), async (client) => {
+    const result = await client.callTool({ name: "verdict_audit", arguments: AUDIT_ARGS });
+    const body = payload(result);
+    assert.equal(body.records[0].status, "invalid_response");
+    assert.equal(body.records[0].action, "invalid_response");
+    assert.equal(body.records[0].p_wrong, null);
+    assert.equal(body.summary.invalid, 1);
+    assert.equal(body.action, "escalate");
+  });
+});
+
+test("verdict_audit demotes pass to review on a truncated source and honors wrong_at", async () => {
+  const lowAnswers = () => {
+    const answers = {};
+    for (const [i, record] of AUDIT_ARGS.records.entries()) {
+      if (record.value.trim() === "") answers[`absence_${i}`] = { noul: 0.02 };
+      else for (const name of AUDIT_CHECK_NAMES) answers[`check_${i}_${name}`] = { noul: 0.02 };
+    }
+    return answers;
+  };
+  await withMock(lowAnswers, async (client, requests) => {
+    const result = await client.callTool({
+      name: "verdict_audit",
+      arguments: { ...AUDIT_ARGS, source: "x".repeat(50_001) },
+    });
+    const body = payload(result);
+    assert.equal(body.truncated, true);
+    assert.equal(body.action, "review");
+    assert.ok(requests[0].body.state.source.length > 50_000);
+  });
+  const flagged = () => ({ ...lowAnswers(), check_0_hallucinated: { noul: 0.75 } });
+  await withMock(flagged, async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_audit", arguments: AUDIT_ARGS }));
+    assert.equal(body.action, "escalate");
+    assert.equal(body.records[0].action, "wrong");
+  });
+  // p_wrong 0.75 stays ok under a raised bar: the threshold is a parameter.
+  await withMock(flagged, async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_audit", arguments: { ...AUDIT_ARGS, wrong_at: 0.9 } }));
+    assert.equal(body.action, "pass");
+    assert.equal(body.records[0].action, "ok");
+  });
+});
+
+// ── verdict_review / verdict_gate ────────────────────────────────────────────────────
+
