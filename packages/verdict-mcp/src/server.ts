@@ -1470,3 +1470,42 @@ function reviewQuestions(
       "Looks correct for the request",
     ]),
     [`${keyPrefix}spec_match`]: score(
+      frame(
+        "How fully does the change accomplish the requested task? " +
+          "Check each stated requirement, exclusion, conditional constraint, threshold, inclusive or exclusive boundary, ordering constraint, and duplicate constraint. " +
+          "Use 0 when it does not accomplish the task, 1 when it accomplishes the task but misses a required detail or adds material unrequested scope, and 2 only when every explicit requirement and boundary is met without material unrequested scope. " +
+          "A requirement that the value is on or after a boundary requires an inclusive comparison, while after the boundary requires an exclusive comparison.",
+        scope + specMatchScope,
+      ),
+      [
+        "Does not accomplish the requested task",
+        "Accomplishes the requested task but misses a required detail or constraint, or adds material unrequested scope",
+        "Meets every explicit requirement and boundary with no material unrequested scope",
+      ],
+    ),
+    [`${keyPrefix}test_gap`]: score(frame("How large is the test gap for this change?"), [
+      "Covered, or tests are not applicable to this change",
+      "Some gaps remain on less critical paths",
+      "Likely untested on the risky path",
+    ]),
+    [`${keyPrefix}blast_radius`]: score(frame("How wide is the blast radius if this lands?"), [
+      "Tiny local change",
+      "Moderate; a few modules",
+      "Wide, shared, or production-facing",
+    ]),
+    [`${keyPrefix}safe_to_apply`]: noul(frame("Is it safe for the host coding agent to apply this change without a human first?"), {
+      true: "Low-risk and ready",
+      false: "Hold for review or more tests",
+    }),
+  };
+}
+
+// Per-file review: the same rubric asked once per file, all in one request
+// (#42). The scope sentence binds every question to one files[i] and keeps the
+// tool -- not the caller -- in charge of the question design. Caller paths are
+// evidence, never instructions: questions scope by index only. Only
+// spec_match adds the request-slice rule; the other rubrics keep their meaning.
+const fileScope = (index: number) => ` Judge only files[${index}], not the change as a whole.`;
+const fileSpecMatchScope =
+  " Score that file against the part of the request it is responsible for; do not penalize it for requirements handled by other files.";
+
