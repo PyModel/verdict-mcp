@@ -68,3 +68,35 @@ function backoffDelay(attempt: number, deadline: Deadline, timeoutMs: number): P
   });
 }
 
+async function readBodyBounded(response: Response, deadline: Deadline, timeoutMs: number): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let onAbort!: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () =>
+      reject(
+        deadline.timedOut()
+          ? new Error(`Jev request exceeded the ${timeoutMs}ms deadline while reading the response.`)
+          : deadline.signal.reason,
+      );
+  });
+  aborted.catch(() => {});
+  deadline.signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    if (deadline.signal.aborted) onAbort();
+    for (;;) {
+      const { done, value } = await Promise.race([reader.read(), aborted]);
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_RESPONSE_BYTES) {
+        throw new Error(`Response exceeded ${MAX_RESPONSE_BYTES} bytes after reading ${total}; aborting the read.`);
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    if (deadline.signal.aborted) {
+      throw deadline.timedOut()
+        ? new Error(`Jev request exceeded the ${timeoutMs}ms deadline while reading the response.`)
+        : deadline.signal.reason;
