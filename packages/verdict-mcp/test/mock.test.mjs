@@ -719,3 +719,41 @@ test("local endpoint tolerates an absent usage block and reports zeros", async (
   );
 });
 
+test("reports missing configuration before making a request", async () => {
+  await withMock(
+    {},
+    async (client, requests) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /JEV_API_BASE_URL is not set/);
+      assert.match(result.content[0].text, /local Jev-compatible endpoint/);
+      assert.equal(requests.length, 0);
+    },
+    { JEV_API_KEY: "", JEV_API_BASE_URL: "" },
+  );
+});
+
+test("rejects a non-HTTP endpoint before making a request", async () => {
+  await withMock(
+    {},
+    async (client, requests) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /JEV_API_BASE_URL must be an absolute http\(s\) URL/);
+      assert.equal(requests.length, 0);
+    },
+    (port) => localEnv(port, { JEV_API_BASE_URL: "file:///tmp/jev.sock" }),
+  );
+});
+
+function assertWireResult(result, expected) {
+  const block = result.content.find((b) => b.type === "text");
+  assert.equal(block.text, JSON.stringify(expected, null, 2));
+}
+
