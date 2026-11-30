@@ -1848,3 +1848,33 @@ test("verdict_find invalid_response when exists or best answers are missing", as
   });
 });
 
+test("verdict_find still ranks candidates on complete answers", async () => {
+  await withMock(() => ({ best: pick("a", ["a", "b"]), exists: { noul: 0.95 } }), async (client) => {
+    const result = await client.callTool({ name: "verdict_find", arguments: FIND_ARGS });
+    const body = payload(result);
+    assert.equal(body.status, undefined);
+    assert.equal(body.top[0].id, "a");
+    assert.equal(body.exists_verdict, "answered");
+    assertWireResult(result, {
+      tool: "verdict_find", model: "jev-latest", provider: "local", query: FIND_ARGS.query,
+      exists: 0.95, exists_verdict: "answered",
+      top: [
+        { id: "a", probability: 0.95, text: FIND_ARGS.candidates[0].text },
+        { id: "b", probability: 0.05, text: FIND_ARGS.candidates[1].text },
+      ],
+      usage: { input_tokens: 10, output_tokens: 10 },
+    });
+  });
+});
+
+test("verdict_verify marks a claim invalid_response when the relation answer is missing", async () => {
+  await withMock(() => ({}), async (client) => {
+    const result = await client.callTool({ name: "verdict_verify", arguments: VERIFY_ARGS });
+    const body = payload(result);
+    assert.equal(body.results[0].status, "invalid_response");
+    assert.equal(body.results[0].verdict, "unknown");
+    assert.equal(body.results[0].action, "review");
+    assert.equal(body.summary.needs_review, 1);
+  });
+});
+
