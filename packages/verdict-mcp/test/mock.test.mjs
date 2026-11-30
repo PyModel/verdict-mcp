@@ -934,3 +934,49 @@ const EXTRACT_ARGS = {
   fields: [{ id: "ceo", pattern: "\\d+\\.\\d+\\.\\d+", description: "The full name of the company's CEO" }],
 };
 
+test("verdict_extract sends only eligible matches when overlong ones would fill the cap", async () => {
+  // Twenty distinct overlong digit runs, then the short eligible match. The
+  // overlong runs are skipped before the 20-candidate cap is applied, so the
+  // version token still reaches the model and the skips force review.
+  const longs = Array.from({ length: 20 }, (_, i) => `${10 + i}` + "7".repeat(2100)).join(" ");
+  await withMock(() => ({ f0: pick("c0", ["c0", "none_of_them"]) }), async (client, requests) => {
+    const result = await client.callTool({
+      name: "verdict_extract",
+      arguments: {
+        document: `${longs} v1.2.3`,
+        fields: [{ id: "version", pattern: "[0-9][0-9.]*", description: "The release version number of the software" }],
+      },
+    });
+    const body = payload(result);
+    const field = body.results[0];
+    assert.equal(field.value, "1.2.3");
+    assert.equal(field.status, "review");
+    assert.equal(field.reason, "candidate_limit");
+    assert.equal(field.matches_skipped_too_long, 20);
+    assert.equal(field.candidates_truncated, false);
+    // On the wire, the only candidate sent is the short match.
+    const criteria = requests[0].body.questions.f0.criteria;
+    assert.deepEqual(Object.keys(criteria).sort(), ["c0", "none_of_them"]);
+    assert.ok(criteria.c0.includes("1.2.3"));
+  });
+});
+
+test("verdict_extract accepts multi-letter flags such as gi without corrupting them", async () => {
+  await withMock(() => ({ f0: pick("c0", ["c0", "c1", "none_of_them"]) }), async (client) => {
+    const result = await client.callTool({
+      name: "verdict_extract",
+      arguments: {
+        document: "Ships V1.2.3 and v1.2.4",
+        fields: [{ id: "version", pattern: "V\\d+\\.\\d+\\.\\d+", flags: "gi", description: "The version tokens" }],
+      },
+    });
+    const field = payload(result).results[0];
+    // "gi" must survive normalization: both case-variant tokens match, the
+    // pick is accepted as auto, and nothing degrades to invalid_pattern
+    // (the old code turned "gi" into "gig" and threw in the regex worker).
+    assert.equal(field.status, "auto");
+    assert.equal(field.value, "V1.2.3");
+    assert.equal(field.candidates_considered, 2);
+  });
+});
+
