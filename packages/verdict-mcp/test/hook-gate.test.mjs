@@ -236,3 +236,42 @@ test("end to end: ask_user escape asks only with explicit opt-in", async () => {
   });
 });
 
+test("oversize raw input and metadata defer without credentials", async () => {
+  for (const input of ["x".repeat(32769), JSON.stringify({ tool_name: "x".repeat(7000), tool_input: {} })]) {
+    const result = await runHook(["--policy", "p"], { input });
+    assert.equal(result.code, 0);
+    assert.equal(result.stdout, "");
+  }
+});
+
+test("deadline covers unfinished stdin and a stalled provider", async () => {
+  const stdin = await runHook(["--policy", "p", "--timeout-ms", "100"], { input: "{", keepStdinOpen: true });
+  assert.equal(stdin.code, 0);
+  assert.equal(stdin.stdout, "");
+  await withMockedJev("hang", async (_, baseURL) => {
+    const result = await runHook(["--policy", "p", "--timeout-ms", "1000"], {
+      input: SAMPLE, env: { JEV_API_BASE_URL: baseURL },
+    });
+    assert.equal(result.code, 0);
+    assert.equal(result.stdout, "");
+  });
+});
+
+test("native adapter accepts only valid successful denies and bounds failures", async () => {
+  const deny = JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "blocked" } });
+  const output = (text, exit = 0) => ["-e", `process.stdin.resume();process.stdin.on('end',()=>{process.stdout.write(${JSON.stringify(text)});process.exit(${exit})})`];
+  assert.equal(await runHookGate({}, output(deny)), "blocked");
+  const execPath = process.execPath;
+  try {
+    // A compiled host's execPath is not a Node runtime.
+    process.execPath = "/no/such/opencode-cli";
+    assert.equal(await runHookGate({}, output(deny)), "blocked");
+  } finally {
+    process.execPath = execPath;
+  }
+  for (const args of [output(deny, 1), output("bad json"), output("x".repeat(17000)), ["/no/such/script"]]) {
+    assert.equal(await runHookGate({}, args), null);
+  }
+  assert.equal(await runHookGate({}, ["-e", "setInterval(()=>{},1000)"], { timeoutMs: 100 }), null);
+});
+
