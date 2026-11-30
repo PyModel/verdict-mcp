@@ -141,3 +141,41 @@ The server listens on `PORT` (default `8080`) at `/mcp`, with a health check at 
 [server README](packages/verdict-mcp/README.md#http-mode) for path-token and concurrency
 settings.
 
+## Development
+
+```bash
+git clone https://github.com/PyModel/verdict-mcp.git
+cd verdict-mcp
+npm ci
+npm run build
+npm test
+```
+
+| Command | Purpose |
+| --- | --- |
+| `npm run build` | Build both packages |
+| `npm run typecheck` | Type-check the workspace |
+| `npm test` | Offline unit, mock, HTTP, server, and hook suites |
+| `npm run test:e2e` | Live server test; needs `JEV_API_BASE_URL` |
+| `npm run test:live` | Live transport test; needs endpoint and credentials |
+| `npm run pack:check` | Verify both npm tarballs without publishing |
+
+Repository layout:
+
+| Path | Purpose |
+| --- | --- |
+| `packages/verdict-mcp` | MCP server, tools, stdio + HTTP transports |
+| `packages/verdict-mcp-agent-tools` | Transport layer, question builders, reply validation |
+
+## Documentation
+
+- [Tool reference](packages/verdict-mcp/skills/verdict/reference/tools.md)
+- [Agent skill](packages/verdict-mcp/skills/verdict/SKILL.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [Changelog](CHANGELOG.md)
+- [Releasing](RELEASING.md)
+
+## License
+
+MIT © [PyModel LLC](https://pymodel.com). See [LICENSE](LICENSE).
