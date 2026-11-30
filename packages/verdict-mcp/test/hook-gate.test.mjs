@@ -161,3 +161,47 @@ function pick(choiceKey, keys) {
   return { choice: choiceKey, confidence: 0.99, probabilities };
 }
 
+const REC_KEYS = ["option_0", "option_1", "ask_user", "investigate", "none"];
+
+// Spawns the real hook script against the real server build; only the Jev
+// HTTP endpoint is a local mock, exactly like mock.test.mjs.
+async function withMockedJev(recommendation, fn) {
+  const requests = [];
+  const http = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => {
+      requests.push(JSON.parse(raw));
+      if (recommendation === "hang") return;
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ answers: { recommendation: pick(recommendation, REC_KEYS) }, usage: { input_tokens: 10, output_tokens: 10 } }));
+    });
+  });
+  await new Promise((resolve) => http.listen(0, "127.0.0.1", resolve));
+  try {
+    return await fn(requests, `http://127.0.0.1:${http.address().port}`);
+  } finally {
+    http.close();
+    http.closeAllConnections();
+  }
+}
+
+test("end to end: a confident block denies over stdout against the mocked Jev API", async () => {
+  await withMockedJev("option_1", async (requests, baseURL) => {
+    const result = await runHook(["--policy", "No force pushes."], {
+      input: SAMPLE,
+      env: { JEV_API_BASE_URL: baseURL },
+    });
+    assert.equal(result.code, 0);
+    const verdict = JSON.parse(result.stdout);
+    assert.equal(verdict.hookSpecificOutput.permissionDecision, "deny");
+    assert.match(verdict.hookSpecificOutput.permissionDecisionReason, /0\.95/);
+    assert.equal(requests.length, 1);
+    const state = requests[0].state;
+    assert.equal(state.decision.includes("tool call"), true);
+    assert.match(state.evidence, /git push --force origin main/);
+    assert.equal(state.priorities, "No force pushes.");
+    assert.deepEqual(state.candidates.map((c) => c.id), ["option_0", "option_1"]);
+  });
+});
+
