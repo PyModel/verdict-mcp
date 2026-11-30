@@ -304,3 +304,36 @@ test("caller cancellation aborts the in-flight request without retrying and the 
       await new Promise((resolve) => setTimeout(resolve, 150));
       controller.abort();
       const error = await pending;
+      assert.ok(error instanceof Error);
+      assert.equal(requests.length, 1);
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      assert.notEqual(result.isError, true);
+      assert.equal(payload(result).results[0].verdict, "verified");
+      assert.equal(requests.length, 2);
+    },
+    (port) => localEnv(port, { VERDICT_MCP_REQUEST_TIMEOUT_MS: "15000" }),
+    { hang: (count) => count === 1 },
+  );
+});
+
+test("local endpoint does not retry an ambiguous connection failure", async () => {
+  // A reset connection cannot prove the request was not processed; without an
+  // idempotency key, re-sending can double-process a paid call.
+  await withMock(
+    {},
+    async (client, requests) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      assert.equal(result.isError, true);
+      assert.equal(requests.length, 1);
+    },
+    localEnv,
+    { reset: true },
+  );
+});
+
