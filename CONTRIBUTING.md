@@ -35,3 +35,36 @@ npm run build
 npm test
 ```
 
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| `packages/verdict-mcp` | MCP server, tool definitions, stdio and HTTP transports |
+| `packages/verdict-mcp-agent-tools` | Transport selection, Jev envelopes, reply validation |
+| `packages/verdict-mcp/skills/verdict` | Agent skill and per-tool reference |
+
+Published packages:
+
+- `@pymodel/verdict-mcp`
+- `@pymodel/verdict-mcp-agent-tools`
+
+## Development commands
+
+| Command | Purpose |
+| --- | --- |
+| `npm run build` | Build both packages |
+| `npm run typecheck` | Type-check the workspace |
+| `npm test` | Offline unit, mock, HTTP, server, and hook-gate suites |
+| `npm run test:e2e` | End-to-end server test; requires `JEV_API_BASE_URL` |
+| `npm run test:live` | Live transport test; requires an endpoint and credentials |
+| `npm run pack:check` | Build both npm tarballs without publishing |
+| `npm start` | Run the server over stdio from the workspace |
+| `npm run start:http` | Run the HTTP transport from the workspace |
+
+The server suite builds `dist/` before running; the tests import the built entry, not the
+source. Run `npm run build` after changing `src/` if you are working from a shell.
+
+## Design constraints
+
+These are review criteria, not preferences:
+
