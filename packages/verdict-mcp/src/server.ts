@@ -925,3 +925,49 @@ tools.registerTool(
       let external: string;
       if (c.id != null) {
         external = c.id;
+      } else {
+        external = `candidate${i}`;
+        let suffix = 2;
+        while (usedIds.has(external)) external = `candidate${i}_${suffix++}`;
+      }
+      usedIds.add(external);
+      return { external, key: `c${i}`, text: truncate(c.text, MAX_CANDIDATE_CHARS) };
+    });
+    const totalChars = candidates.reduce((n, c) => n + c.text.length, 0);
+    if (totalChars > MAX_RERANK_TOTAL_CHARS) {
+      throw new Error(
+        `Batch too large: ${totalChars} candidate characters exceeds the ${MAX_RERANK_TOTAL_CHARS} character budget. Split the batch.`,
+      );
+    }
+
+    // The query lives once in shared state; each question carries only its own
+    // candidate text, so request size scales with candidates, not pairs.
+    const state = { query };
+    const questions: Record<string, unknown> = {};
+    candidates.forEach((c, i) => {
+      questions[`rel_${i}`] = noul(`Is candidate ${c.key} relevant to the query in the state? Candidate ${c.key}: ${c.text}`, {
+        true: "The candidate addresses the subject the query asks about, or provides what it seeks",
+        false: "The candidate is about a different subject, or only shares vocabulary with the query",
+      });
+    });
+
+    const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal);
+
+    // One invalid Noul makes the whole ordering untrustworthy; never sort a
+    // missing answer as a confident zero.
+    const scores = candidates.map((_, i) => {
+      const value = answers[`rel_${i}`]?.noul;
+      return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1 ? value : Number.NaN;
+    });
+    if (scores.some((s) => Number.isNaN(s))) {
+      return text({
+        tool: "verdict_rerank",
+        model: model,
+        provider,
+        query,
+        status: "invalid_response",
+        ranked: null,
+        usage,
+      });
+    }
+
