@@ -80,3 +80,41 @@ import {
   worstAction,
 } from "./lib.js";
 
+// Resolved from VERDICT_MCP_MODEL at import time; exported so the CLI entry can
+// report the same model it serves.
+export const MODEL = process.env.VERDICT_MCP_MODEL ?? "jev-latest";
+
+// Resolved at runtime so the MCP handshake version always matches the package.
+const { version: packageVersion } = createRequire(import.meta.url)("../package.json") as { version: string };
+
+// Tools are declared once at module scope and replayed onto a fresh McpServer
+// per stdio connection or per stateless HTTP request (see createServer below).
+type RegisterTool = McpServer["registerTool"];
+const toolRegistrations: Parameters<RegisterTool>[] = [];
+const tools = {
+  registerTool: ((...args: Parameters<RegisterTool>) => {
+    toolRegistrations.push(args);
+  }) as unknown as RegisterTool,
+};
+
+export function createServer(): McpServer {
+  // The tool list is static (no change notifications are ever emitted), so it
+  // advertises no listChanged capability and no client has a reason to hold a
+  // subscriptions/listen stream open, which would occupy an HTTP slot idle.
+  const server = new McpServer(
+    { name: "verdict-mcp", version: packageVersion },
+    { capabilities: { tools: { listChanged: false } } },
+  );
+  for (const args of toolRegistrations) (server.registerTool as (...a: Parameters<RegisterTool>) => unknown)(...args);
+  return server;
+}
+
+import { askJev as askProvider } from "./provider.js";
+
+async function askJev(state: unknown, questions: Record<string, unknown>, signal?: AbortSignal) {
+  const result = await askProvider(state, questions, MODEL, signal);
+  // The transport validates the envelope, but keep a local guard so a future
+  // transport cannot hand tools a non-object answers payload to index.
+  return { ...result, answers: (isRecord(result.answers) ? result.answers : {}) as Record<string, any> };
+}
+
