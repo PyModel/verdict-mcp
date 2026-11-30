@@ -224,3 +224,43 @@ test("--http ignores /mcp/<token> unless VERDICT_MCP_PATH_TOKEN=1", async () => 
   }
 });
 
+test("--http with VERDICT_MCP_PATH_TOKEN=1 accepts /mcp/<token> and rejects wrong or malformed tokens", async () => {
+  const { url, stop } = await startHttp({ VERDICT_MCP_AUTH_TOKEN: TOKEN, VERDICT_MCP_PATH_TOKEN: "1" });
+  try {
+    assert.equal(await rawPost(url, `/mcp/${TOKEN}`), 200);
+    assert.equal(await rawPost(url, "/mcp/wrong-token"), 401);
+    // A malformed escape must be a plain 401, not a URIError that kills the process.
+    assert.equal(await rawPost(url, "/mcp/%E0%A4%A"), 401);
+    assert.equal(await rawPost(url, `/mcp/${TOKEN}/extra`), 401);
+    assert.equal(await rawPost(url, "/mcp", { authorization: `Bearer ${TOKEN}` }), 200);
+    assert.equal(await rawPost(url, "/mcp"), 401);
+    assert.equal((await fetch(new URL("/health", url))).status, 200);
+  } finally {
+    await stop();
+  }
+});
+
+test("--http path-token credentials take precedence over headers when both are present", async () => {
+  const { url, stop } = await startHttp({ VERDICT_MCP_AUTH_TOKEN: TOKEN, VERDICT_MCP_PATH_TOKEN: "1" });
+  try {
+    // A wrong path token is rejected even with a correct bearer header: the
+    // path form is an alternative credential, not a second factor.
+    assert.equal(await rawPost(url, "/mcp/wrong-token", { authorization: `Bearer ${TOKEN}` }), 401);
+    // A correct path token authorizes even with a wrong header.
+    assert.equal(await rawPost(url, `/mcp/${TOKEN}`, { authorization: "Bearer wrong" }), 200);
+    // A query string never supplies or invalidates the credential.
+    assert.equal(await rawPost(url, `/mcp/${TOKEN}?x=1`), 200);
+  } finally {
+    await stop();
+  }
+});
+
+test("--http refuses VERDICT_MCP_PATH_TOKEN=1 without VERDICT_MCP_AUTH_TOKEN", { timeout: 10_000 }, async (t) => {
+  const child = spawn(process.execPath, [serverPath, "--http"], {
+    env: { PATH: process.env.PATH, JEV_API_BASE_URL: "http://127.0.0.1:1", HOST: "127.0.0.1", PORT: "0", VERDICT_MCP_PATH_TOKEN: "1" },
+    stdio: "ignore",
+  });
+  t.after(() => child.kill("SIGKILL"));
+  const [code] = await once(child, "exit");
+  assert.notEqual(code, 0);
+});
