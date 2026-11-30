@@ -34,3 +34,39 @@ Verdict advises. Your agent or harness still owns policy.
 
 ## Tools
 
+| Tool | What it answers |
+| --- | --- |
+| `verdict_screen` | Is this fetched or pasted text safe to put in context? Injection, substance, relevance. |
+| `verdict_verify` | Do these claims hold against this evidence? |
+| `verdict_noul` | How likely is each stated proposition? |
+| `verdict_find` | Which candidate answers the query — and does any candidate answer it at all? |
+| `verdict_rerank` | How should every candidate be ordered by relevance? |
+| `verdict_classify` | Which class from one shared catalog applies to each item? |
+| `verdict_decide` | Which of 2–6 bounded options best fits the evidence and priorities? |
+| `verdict_compare` | Do two passages agree, contradict, or discuss different facts? |
+| `verdict_extract` | Which regex candidate is the verbatim field value? |
+| `verdict_audit` | Are these extracted values faithful to the source text? |
+| `verdict_review` | Is this patch actually done, per the request? |
+| `verdict_gate` | Does the patch pass review *and* do the "tests pass" claims verify? |
+
+Per-tool arguments, output shapes, limits, and failure modes:
+[`skills/verdict/reference/tools.md`](packages/verdict-mcp/skills/verdict/reference/tools.md).
+
+## Install
+
+```bash
+npx -y @pymodel/verdict-mcp
+```
+
+Or install the binary:
+
+```bash
+npm install -g @pymodel/verdict-mcp
+verdict-mcp
+```
+
+Requires **Node.js 22 or newer** and a server that speaks the Jev contract:
+`POST {model, state, questions}` → `{answers, usage, model}`.
+
+### Local model with the Verdict app
+
