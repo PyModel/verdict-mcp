@@ -475,3 +475,37 @@ test("typesafe transport retries 408/409, parses HTTP-date Retry-After, and caps
   });
   assert.equal(calls, 2);
 
+  // A past HTTP-date means retry now: no negative wait, and no jitter backfill.
+  calls = 0;
+  const past = new Date(Date.now() - 60_000).toUTCString();
+  await withFetch(async () => { calls++; return calls < 2 ? new Response("{}", { status: 429, headers: { "retry-after": past } }) : ok(); }, async () => {
+    const started = Date.now();
+    assert.equal((await askJev(driver, input)).ok, true);
+    assert.ok(Date.now() - started < 200, "expired Retry-After date retries immediately");
+  });
+  assert.equal(calls, 2);
+
+  // A near-future HTTP-date is honored as a real delay, beyond jitter range.
+  // +1700ms because HTTP-dates truncate to whole seconds: worst case the
+  // parsed instant is 700ms out, best case 1700ms.
+  calls = 0;
+  const soon = new Date(Date.now() + 1_700).toUTCString();
+  await withFetch(async () => { calls++; return calls < 2 ? new Response("{}", { status: 429, headers: { "retry-after": soon } }) : ok(); }, async () => {
+    const started = Date.now();
+    assert.equal((await askJev(driver, input)).ok, true);
+    assert.ok(Date.now() - started >= 500, "future Retry-After date delays the retry");
+  });
+  assert.equal(calls, 2);
+
+  // A far-future hint is capped at five seconds, never honored in full.
+  calls = 0;
+  const far = new Date(Date.now() + 60_000).toUTCString();
+  await withFetch(async () => { calls++; return calls < 2 ? new Response("{}", { status: 429, headers: { "retry-after": far } }) : ok(); }, async () => {
+    const started = Date.now();
+    assert.equal((await askJev(driver, input)).ok, true);
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed >= 4_700 && elapsed <= 5_700, `Retry-After capped at 5s (took ${elapsed}ms)`);
+  });
+  assert.equal(calls, 2);
+});
+
