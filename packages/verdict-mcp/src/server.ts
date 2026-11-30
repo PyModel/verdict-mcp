@@ -1663,3 +1663,38 @@ function projectReviewHalf(
     thresholds: { auto_accept: thresholds.autoAccept, review_at: thresholds.reviewAt, composite_floor: thresholds.compositeFloor },
   };
 
+  if (invalid) {
+    return {
+      ...base,
+      action: "escalate" as const,
+      status: "invalid_response" as const,
+      composite: null,
+      reason_codes: ["invalid_response"],
+      limiting_rubrics: [],
+    };
+  }
+  // Per-rubric favorability: the normalized 0..1 contribution each rubric
+  // makes to the composite (test gap and blast radius inverted), used to name
+  // the limiting rubric(s) when the composite is what blocks auto.
+  const favorability: Record<string, number> = {
+    correctness: valid.correctness.score / 2,
+    spec_match: valid.spec_match.score / 2,
+    test_gap: 1 - valid.test_gap.score / 2,
+    blast_radius: 1 - valid.blast_radius.score / 2,
+  };
+  const favorabilities = rubrics.map((r) => favorability[r]);
+  const minFavorability = Math.min(...favorabilities);
+
+  const composite = reviewComposite({
+    correctness: valid.correctness.score,
+    specMatch: valid.spec_match.score,
+    testGap: valid.test_gap.score,
+    blastRadius: valid.blast_radius.score,
+  });
+  // Unknown confidence on any rubric is unknown overall: it must not become a
+  // number that can satisfy a threshold (a bare zero would, at auto_accept 0).
+  const rubricConfidences = rubrics.map((r) => valid[r].confidence);
+  const minConfidence = rubricConfidences.some((c) => c === null) ? null : (Math.min(...(rubricConfidences as number[])) as number);
+  const rawAction = reviewAction({ composite, safeToApply: safeToApply!, minConfidence, ...thresholds });
+  const action = requireCompleteContext(rawAction, truncated);
+
