@@ -132,3 +132,42 @@ export async function ask(input: JevTransportInput, config: AskConfig = {}): Pro
   if (!record(input.questions)) return fail("<response>", "invalid_criteria", "questions must be an object");
   if (!record(reply) || !record(reply.answers)) return fail("<response>", "malformed_answer", "answers must be an object");
   const answers = reply.answers as Record<string, unknown>;
+  const ids = Object.keys(input.questions);
+  for (const id of ids) if (!Object.hasOwn(answers, id)) return fail(id, "answer_id_mismatch", "missing answer");
+  if (Object.keys(answers).length !== ids.length) return fail("<response>", "answer_id_mismatch", "unexpected answer ID");
+  const validated: [string, JevAnswer][] = [];
+  for (const id of ids) {
+    const question = input.questions[id];
+    const answer = answers[id];
+    if (!record(question) || !record(answer) || answer.type !== question.type) return fail(id, "malformed_answer", "missing answer or wrong type");
+    if (question.type === "noul") {
+      if (typeof answer.noul !== "number" || !Number.isFinite(answer.noul) || answer.noul < 0 || answer.noul > 1) return fail(id, "invalid_noul", "noul must be finite in [0,1]");
+      validated.push([id, { type: "noul", noul: answer.noul as number }]);
+      continue;
+    }
+    const keys = question.type === "score" && Array.isArray(question.criteria)
+      ? question.criteria.map((_, index) => String(index))
+      : question.type === "choice" && record(question.criteria) ? Object.keys(question.criteria) : null;
+    if (!keys?.length) return fail(id, "invalid_criteria", "invalid question criteria");
+    const checked = distribution(answer.probabilities, keys);
+    if (!checked.ok) return fail(id, "invalid_distribution", checked.reason);
+    const probabilities = checked.probabilities;
+    const confidence = answer.confidence === undefined ? null : answer.confidence;
+    if (confidence !== null && (typeof confidence !== "number" || !Number.isFinite(confidence))) return fail(id, "invalid_confidence", "confidence must be finite or null");
+    if (question.type === "choice") {
+      if (typeof answer.choice !== "string" || !keys.includes(answer.choice)) return fail(id, "invalid_choice", "choice is outside criteria");
+      // Upstream near-ties can differ by one probability step; preserve the
+      // reported choice rather than substituting an argmax (issue #10).
+      if (Math.max(...Object.values(probabilities)) - probabilities[answer.choice as string] > 0.01 + 1e-9) return fail(id, "invalid_choice", "choice is not a distribution maximum");
+      validated.push([id, { type: "choice", choice: answer.choice as string, probabilities, confidence: confidence as number | null }]);
+    } else if (question.type === "score") {
+      if (typeof answer.score !== "number" || !Number.isInteger(answer.score) || !keys.includes(String(answer.score))) return fail(id, "invalid_choice", "score is outside criteria levels");
+      validated.push([id, { type: "score", score: answer.score as number, probabilities, confidence: confidence as number | null }]);
+    } else return fail(id, "malformed_answer", "unsupported question type");
+  }
+  if (!record(reply.usage) || !Number.isSafeInteger(reply.usage.input_tokens) || (reply.usage.input_tokens as number) < 0 || !Number.isSafeInteger(reply.usage.output_tokens) || (reply.usage.output_tokens as number) < 0) {
+    return fail("<response>", "invalid_usage", "usage counters must be non-negative safe integers");
+  }
+  if (typeof reply.model !== "string" || !reply.model.trim()) return fail("<response>", "invalid_model", "effective model must be nonempty");
+  return { ok: true, answer: Object.fromEntries(validated), usage: reply.usage as JevTransportReply["usage"], provider, model: reply.model as string };
+}
