@@ -1,0 +1,14 @@
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+*.tgz
+
+.env
+.env.*
+!.env.example
+
+.DS_Store
+.idea/
+.vscode/
+npm-debug.log*
