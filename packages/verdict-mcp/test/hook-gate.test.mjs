@@ -275,3 +275,29 @@ test("native adapter accepts only valid successful denies and bounds failures", 
   assert.equal(await runHookGate({}, ["-e", "setInterval(()=>{},1000)"], { timeoutMs: 100 }), null);
 });
 
+test("cleanup kills an owned server that ignores EOF and SIGTERM within its margin", async () => {
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["-e", "process.on('SIGTERM',()=>{});process.stdin.resume();setInterval(()=>{},1000);process.stderr.write('ready\\n')"],
+    stderr: "pipe",
+  });
+  const ready = once(transport.stderr, "data");
+  await transport.start();
+  await ready;
+  const pid = transport.pid;
+  assert.ok(pid);
+  const started = Date.now();
+  const cleanup = closeTransport(transport);
+  // A deadline during ordinary cleanup must join the same promise, not
+  // call SDK close again after it has cleared its owned process reference.
+  await Promise.all([cleanup, new Promise(resolve => setTimeout(resolve, 100)).then(() => cleanup)]);
+  assert.ok(Date.now() - started < 3500);
+  for (let i = 0; i < 50; i++) {
+    try { process.kill(pid, 0); } catch (error) {
+      assert.equal(error.code, "ESRCH");
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.fail("server survived bounded cleanup");
+});
