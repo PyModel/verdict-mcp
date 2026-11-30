@@ -179,3 +179,39 @@ export function contradictsRecommendation(
     .map((c) => c.requirement);
 }
 
+/** Max candidates for verdict_rerank, bounded by the Choice option limit. */
+export const MAX_RERANK_CANDIDATES = 250;
+
+/** Aggregate candidate-text budget for verdict_rerank (characters, across all candidates). */
+export const MAX_RERANK_TOTAL_CHARS = 100_000;
+
+/** Max propositions for verdict_noul (independent Noul questions). */
+export const MAX_PROPOSITIONS = 64;
+
+/** Max characters per verdict_noul proposition. */
+export const MAX_PROPOSITION_CHARS = 2000;
+
+/** Aggregate proposition plus context budget for verdict_noul (characters). */
+export const MAX_NOUL_TOTAL_CHARS = 150_000;
+
+/** Max aspects for verdict_compare (independent per-aspect Choices). */
+export const MAX_COMPARE_ASPECTS = 10;
+
+/** Max fields for verdict_extract per call. */
+export const MAX_EXTRACT_FIELDS = 32;
+
+/** Max records per verdict_audit call, so one request stays bounded. */
+export const MAX_AUDIT_RECORDS = 32;
+
+/** Per-record request cap (characters) in verdict_audit; requests are instructions, not documents. */
+export const MAX_AUDIT_REQUEST_CHARS = 500;
+
+/** Per-record value cap (characters) in verdict_audit; values are extracted atoms, not documents. */
+export const MAX_AUDIT_VALUE_CHARS = 2_000;
+
+/** Max regex candidates per field before the set is flagged truncated. */
+export const MAX_EXTRACT_CANDIDATES = 20;
+
+/** A single regex match longer than this is skipped and flagged, never silently truncated. */
+export const MAX_EXTRACT_CANDIDATE_CHARS = 2_000;
+
