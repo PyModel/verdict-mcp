@@ -70,3 +70,32 @@ Requires **Node.js 22 or newer** and a server that speaks the Jev contract:
 
 ### Local model with the Verdict app
 
+[Verdict](https://github.com/PyModel/verdict) is a native macOS menu bar app that runs
+**Decider Flash v1.3** (PPLX 1.3 Flash) on Apple silicon and serves the same contract on
+loopback. No hosted provider, no API key, nothing leaves the machine.
+
+1. Launch Verdict with the model files in place.
+2. Read the port from the menu; it defaults to `8012`.
+3. Set `JEV_API_BASE_URL` to `http://127.0.0.1:<port>/v1/systemone`.
+
+The app also answers `/v1/decisions`, ignores the request's `model` field, and reports
+`pplx-decider-flash-v1.3` in every response.
+
+### MCP client
+
+```json
+{
+  "mcpServers": {
+    "verdict": {
+      "command": "npx",
+      "args": ["-y", "@pymodel/verdict-mcp"],
+      "env": {
+        "JEV_API_BASE_URL": "http://127.0.0.1:8012/v1/systemone"
+      }
+    }
+  }
+}
+```
+
+From a source checkout, point the client at the built entry instead:
+
