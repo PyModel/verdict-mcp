@@ -364,3 +364,51 @@ test("verdict_extract gates a truncated candidate universe even on a confident n
   });
 });
 
+test("verdict_extract flags a field whose only matches are overlong, without calling the model", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    const result = await client.callTool({
+      name: "verdict_extract",
+      arguments: {
+        document: "x".repeat(3000) + " end",
+        fields: [{ id: "blob", pattern: "x+", description: "The marketing tagline" }],
+      },
+    });
+    const body = payload(result);
+    assert.equal(body.tool, "verdict_extract");
+    const field = body.results[0];
+    assert.equal(field.matches_skipped_too_long, 1);
+    assert.equal(field.candidates_truncated, false);
+    assert.equal(field.status, "review");
+    assert.equal(field.reason, "matches_too_long");
+    assert.equal(field.value, null);
+    assert.equal(body.usage, null); // no candidate was ever sent
+  });
+});
+
+test("verdict_extract keeps short eligible matches from being crowded out by overlong ones", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    // Overlong digit runs are skipped before the cap is applied, so the short
+    // version token is still a candidate Jev can pick; the skipped matches
+    // still force review rather than auto. Distinct digits: identical match
+    // values are deduplicated before the skip counter.
+    const longs = ["2", "3", "4"].map((d) => d.repeat(2100)).join(" ");
+    const result = await client.callTool({
+      name: "verdict_extract",
+      arguments: {
+        document: `${longs} v1.2.3`,
+        fields: [
+          { id: "version", pattern: "[0-9][0-9.]*", description: "The release version number of the software" },
+        ],
+      },
+    });
+    const body = payload(result);
+    assert.equal(body.tool, "verdict_extract");
+    const field = body.results[0];
+    assert.equal(field.value, "1.2.3");
+    assert.equal(field.matches_skipped_too_long, 3);
+    assert.equal(field.candidates_truncated, false);
+    assert.equal(field.status, "review");
+    assert.equal(field.reason, "candidate_limit");
+  });
+});
+
