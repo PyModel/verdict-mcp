@@ -31,3 +31,26 @@ const reply = (res, payload, status = 200) => {
   res.end(JSON.stringify(payload));
 };
 
+test("local transport sends the standard envelope and omits auth without a key", async () => {
+  await withEndpoint((request, res) => reply(res, { answers: answer, usage: { input_tokens: 4, output_tokens: 2 }, model: "local-model" }), async (url, requests) => {
+    const transport = resolveTransport({ JEV_API_BASE_URL: url });
+    assert.equal(transport.name, "local");
+    const response = await transport.ask({ state: { text: "one charge twice" }, questions, model: "jev-latest", signal: new AbortController().signal });
+    assert.deepEqual(response.answers, answer);
+    assert.deepEqual(response.usage, { input_tokens: 4, output_tokens: 2 });
+    assert.equal(response.model, "local-model");
+    assert.equal(requests[0].method, "POST");
+    assert.equal(requests[0].url, "/v1/systemone");
+    assert.equal(requests[0].headers.authorization, undefined);
+    assert.deepEqual(requests[0].body, { model: "jev-latest", state: { text: "one charge twice" }, questions });
+  });
+});
+
+test("local transport sends a bearer key when configured", async () => {
+  await withEndpoint((request, res) => reply(res, { answers: answer, usage: { input_tokens: 1, output_tokens: 1 } }), async (url, requests) => {
+    const transport = resolveTransport({ JEV_API_BASE_URL: url, JEV_API_KEY: "local-secret" });
+    await transport.ask({ state: null, questions, model: "jev-latest", signal: new AbortController().signal });
+    assert.equal(requests[0].headers.authorization, "Bearer local-secret");
+  });
+});
+
