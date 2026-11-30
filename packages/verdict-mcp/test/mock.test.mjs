@@ -1730,3 +1730,43 @@ test("verdict_gate demotes auto to review and records incomplete_context when th
   });
 });
 
+test("verdict_gate requires review for an unsupported claim and flags below-auto confidence", async () => {
+  await withMock(() => ({
+    ...STRONG_REVIEW,
+    safe_to_apply: { noul: 0.95 },
+    claim_0: pick("unsupported", CLAIM_KEYS), // confidence 0.99, above auto_accept
+    claim_1: { ...pick("verified", CLAIM_KEYS), confidence: 0.6 }, // between review_at and auto_accept
+  }), async (client) => {
+    const result = await client.callTool({
+      name: "verdict_gate",
+      arguments: { ...GATE_ARGS, claims: [GATE_ARGS.claims[0], "A second claim to check."] },
+    });
+    const body = payload(result);
+    assert.equal(body.action, "review");
+    // The review half itself passes; the claims alone hold the gate at review.
+    assert.equal(body.review.action, "auto");
+    assert.deepEqual(body.reason_codes, ["claims_unsupported", "claim_confidence_below_auto_accept"]);
+    assert.equal(body.verification.summary.unsupported, 1);
+    assert.equal(body.verification.results[1].action, "review");
+  });
+});
+
+test("verdict_gate rejects evidence over the item cap before calling Jev", async () => {
+  await withMock(() => ({}), async (client, requests) => {
+    const evidence = Array.from({ length: 17 }, (_, i) => ({ id: `e${i}`, text: `evidence ${i}` }));
+    const result = await client.callTool({ name: "verdict_gate", arguments: { ...GATE_ARGS, evidence } });
+    assert.equal(result.isError, true);
+    assert.equal(requests.length, 0);
+  });
+});
+
+test("verdict_gate rejects evidence over the aggregate character budget before calling Jev", async () => {
+  await withMock(() => ({}), async (client, requests) => {
+    // Under the 16-item cap, over the 200,000-character aggregate budget.
+    const evidence = Array.from({ length: 5 }, (_, i) => ({ id: `e${i}`, text: "y".repeat(45_000) }));
+    const result = await client.callTool({ name: "verdict_gate", arguments: { ...GATE_ARGS, evidence } });
+    assert.equal(result.isError, true);
+    assert.equal(requests.length, 0);
+  });
+});
+
