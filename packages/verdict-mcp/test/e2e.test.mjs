@@ -250,3 +250,46 @@ test("verdict_find ranks the matching candidate and reports absence", { skip: !h
   });
 });
 
+test("verdict_rerank orders candidates by relevance", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    const result = await client.callTool({
+      name: "verdict_rerank",
+      arguments: {
+        query: "how do I rotate API keys",
+        candidates: [
+          { id: "billing", text: "Invoices are issued monthly and can be downloaded as PDF." },
+          { id: "auth", text: "To rotate an API key: create a new key in Settings > Keys, update your application to use it, then revoke the old key." },
+          { id: "support", text: "Contact support at support@example.com. Response time is one business day." },
+        ],
+        top_k: 2,
+      },
+    });
+    const body = payload(result);
+    assert.equal(body.tool, "verdict_rerank");
+    assert.equal(body.ranked[0].id, "auth");
+    assert.ok(body.ranked[0].relevance > body.ranked[1].relevance);
+    assert.ok(body.ranked[0].relevance > 0.5);
+    assert.equal(body.summary.returned, 2);
+  });
+});
+
+test("verdict_compare detects contradiction and per-aspect agreement", { skip: !hasEndpoint }, async () => {
+  await withClient(async (client) => {
+    const result = await client.callTool({
+      name: "verdict_compare",
+      arguments: {
+        passage_a: "The Pro plan costs $29 per month and includes unlimited builds.",
+        passage_b: "The Pro plan is priced at $59 per month. All plans include unlimited builds.",
+        aspects: ["price", "build limits", "support hours"],
+      },
+    });
+    const body = payload(result);
+    assert.equal(body.tool, "verdict_compare");
+    assert.equal(body.overall.relation, "contradicts");
+    const byAspect = Object.fromEntries(body.aspects.map((a) => [a.aspect, a.relation]));
+    assert.equal(byAspect.price, "contradicts");
+    assert.equal(byAspect["build limits"], "same_fact");
+    assert.equal(byAspect["support hours"], "different_facts");
+  });
+});
+
