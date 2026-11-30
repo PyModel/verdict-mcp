@@ -27,3 +27,20 @@ const backoffMs = (retryAfter: string | null, attempt: number): number => {
   return Math.min(Math.max(ms, 0), MAX_DELAY_MS);
 };
 
+const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  if (ms <= 0 || signal.aborted) {
+    if (signal.aborted) reject(signal.reason);
+    else resolve();
+    return;
+  }
+  const onAbort = () => {
+    clearTimeout(timer);
+    reject(signal.reason);
+  };
+  const timer = setTimeout(() => {
+    signal.removeEventListener("abort", onAbort);
+    resolve();
+  }, ms);
+  signal.addEventListener("abort", onAbort, { once: true });
+});
+
