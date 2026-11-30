@@ -509,3 +509,40 @@ test("typesafe transport retries 408/409, parses HTTP-date Retry-After, and caps
   assert.equal(calls, 2);
 });
 
+test("typesafe transport does not retry network errors and passes malformed models to validation", async () => {
+  const driver = typesafe.create({ TYPESAFE_API_KEY: "ts-secret" });
+
+  // A rejecting fetch (DNS, socket, offline) fails on the first attempt — no retry.
+  let calls = 0;
+  await withFetch(async () => { calls++; throw new Error("ECONNREFUSED (fixture)"); }, async () => {
+    rejected(await askJev(driver, input), "request_failed", /request failed/);
+  });
+  assert.equal(calls, 1);
+
+  // A present-but-malformed model passes through untouched; shared validation rejects it.
+  for (const model of ["", "   ", 42]) {
+    await withFetch(async () => Response.json({ answers, usage, model }), async () => {
+      rejected(await askJev(driver, input), "invalid_model", /effective model must be nonempty/);
+    });
+  }
+});
+
+test("ask classifies transport error statuses defensively and never throws", async () => {
+  // A status getter that itself throws must not break the non-throwing contract.
+  const throwingGetter = { name: "throwing-status", ask: async () => {
+    const error = new Error("getter-secret boom");
+    Object.defineProperty(error, "status", { get() { throw new Error("getter threw"); } });
+    throw error;
+  } };
+  rejected(await ask(input, { transport: throwingGetter }), "request_failed", /request failed/);
+
+  // Only integer statuses in 100–599 classify; 429 is rate_limited and 5xx unavailable.
+  for (const [status, code, pattern] of [[429, "rate_limited", /rate limited \(HTTP 429\)/], [503, "unavailable", /unavailable \(HTTP 503\)/], [403, "request_failed", /request failed \(HTTP 403\)/]]) {
+    const transport = { name: `status-${status}`, ask: async () => { throw Object.assign(new Error("http"), { status }); } };
+    rejected(await ask(input, { transport }), code, pattern);
+  }
+  for (const status of [99, 600, 429.5, "429", null, undefined]) {
+    const transport = { name: `status-${String(status)}`, ask: async () => { throw Object.assign(new Error("http"), { status }); } };
+    rejected(await ask(input, { transport }), "request_failed", /request failed/);
+  }
+});
