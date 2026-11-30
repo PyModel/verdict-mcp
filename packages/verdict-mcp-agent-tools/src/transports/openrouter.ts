@@ -34,3 +34,38 @@ export const openrouter: BuiltinDriver = {
           signal,
         }).catch(() => {
           if (signal.aborted) throw signal.reason;
+          throw new Error("OpenRouter decisions API HTTP unavailable (network error; 0 response bytes)");
+        });
+        const raw = await response.text().catch(() => {
+          if (signal.aborted) throw signal.reason;
+          throw new Error(`OpenRouter decisions API HTTP ${response.status} (body read error; 0 response bytes)`);
+        });
+        const bytes = Buffer.byteLength(raw);
+        if (!response.ok) throw new Error(`OpenRouter decisions API HTTP ${response.status} (request failed; ${bytes} response bytes)`);
+        let body: any;
+        try {
+          body = JSON.parse(raw);
+        } catch {
+          throw new Error(`OpenRouter decisions API HTTP ${response.status} (invalid JSON; ${bytes} response bytes)`);
+        }
+        if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error(`OpenRouter decisions API HTTP ${response.status} (invalid envelope; ${bytes} response bytes)`);
+        const usage = body.usage;
+        if (usage !== undefined && (typeof usage !== "object" || usage === null || Array.isArray(usage))) {
+          throw new Error(`OpenRouter decisions API HTTP ${response.status} (invalid usage; ${bytes} response bytes)`);
+        }
+        // Report the effective snapshot. Fall back to the requested slug only
+        // when absent; malformed present values reach shared validation.
+        const effectiveModel = Object.hasOwn(body, "model") ? body.model : slug;
+        return {
+          answers: body.answers,
+          // The decisions endpoint does not document usage; absence means zero.
+          usage: {
+            input_tokens: usage && Object.hasOwn(usage, "input_tokens") ? usage.input_tokens : 0,
+            output_tokens: usage && Object.hasOwn(usage, "output_tokens") ? usage.output_tokens : 0,
+          },
+          model: effectiveModel,
+        };
+      },
+    };
+  },
+};
