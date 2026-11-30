@@ -835,3 +835,32 @@ test("verdict_classify accepts either tied maximum", async () => {
   });
 });
 
+test("verdict_classify handles invalid and valid items independently", async () => {
+  await withMock(() => ({
+    i0: { choice: "c1", probabilities: { c0: 0.9, c1: 0.05, c2: 0.05 } },
+    i1: pick("c2", CLASSIFY_KEYS),
+  }), async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_classify", arguments: {
+      ...CLASSIFY_ARGS, items: [CLASSIFY_ARGS.items[0], { id: "bug", text: "The app crashes." }],
+    } }));
+    assert.deepEqual(body.results, [INVALID_CLASSIFICATION,
+      { id: "bug", classification: "technical", probabilities: { billing: 0.025, sales: 0.025, technical: 0.95 }, confidence: 0.99, margin: 0.95 - 0.025, top_probability: 0.95, decision: "auto" },
+    ]);
+    assert.deepEqual(body.summary, { items: 2, auto: 1, review: 0, invalid_response: 1, by_class: { technical: 1 } });
+  });
+});
+
+test("verdict_classify applies the 1e-9 argmax tolerance", async () => {
+  await withMock(() => ({
+    i0: { choice: "c1", probabilities: { c0: 0.5, c1: 0.5 - 5e-10, c2: 5e-10 } },
+    i1: { choice: "c1", probabilities: { c0: 0.5, c1: 0.5 - 2e-9, c2: 2e-9 } },
+  }), async (client) => {
+    const body = payload(await client.callTool({ name: "verdict_classify", arguments: {
+      ...CLASSIFY_ARGS, items: [CLASSIFY_ARGS.items[0], { id: "outside", text: "Another question" }],
+    } }));
+    assert.equal(body.results[0].classification, "sales");
+    assert.equal(body.results[0].status, undefined);
+    assert.deepEqual(body.results[1], { ...INVALID_CLASSIFICATION, id: "outside" });
+  });
+});
+
