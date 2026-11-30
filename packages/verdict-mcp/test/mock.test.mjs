@@ -980,3 +980,42 @@ test("verdict_extract accepts multi-letter flags such as gi without corrupting t
   });
 });
 
+test("verdict_extract turns a confident none_of_them from a truncated universe into review", async () => {
+  await withMock(() => {
+    const keys = Array.from({ length: 20 }, (_, i) => `c${i}`).concat("none_of_them");
+    return { f0: pick("none_of_them", keys) };
+  }, async (client, requests) => {
+    const result = await client.callTool({ name: "verdict_extract", arguments: EXTRACT_ARGS });
+    const body = payload(result);
+    const field = body.results[0];
+    assert.equal(field.value, null);
+    assert.equal(field.status, "review");
+    assert.equal(field.reason, "candidate_limit");
+    assert.equal(field.candidates_truncated, true);
+    assert.equal(field.candidates_considered, 20);
+    assert.deepEqual(
+      Object.keys(requests[0].body.questions.f0.criteria).sort(),
+      Array.from({ length: 20 }, (_, i) => `c${i}`).concat("none_of_them").sort(),
+    );
+  });
+});
+
+test("verdict_extract keeps a positive pick from a truncated universe provisional, not auto", async () => {
+  await withMock(() => {
+    const keys = Array.from({ length: 20 }, (_, i) => `c${i}`).concat("none_of_them");
+    return { f0: pick("c3", keys) };
+  }, async (client) => {
+    const result = await client.callTool({ name: "verdict_extract", arguments: EXTRACT_ARGS });
+    const body = payload(result);
+    const field = body.results[0];
+    assert.equal(field.value, "1.0.3");
+    assert.equal(field.status, "review");
+    assert.equal(field.reason, "candidate_limit");
+    assert.ok(field.candidates_truncated);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// verdict_decide: Choice contract enforcement with controlled answers.
+// ─────────────────────────────────────────────────────────────────────────────
+
