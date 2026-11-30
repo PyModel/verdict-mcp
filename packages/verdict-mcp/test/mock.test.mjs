@@ -1962,3 +1962,43 @@ const RELATION_KEYS = ["supports", "contradicts", "says_nothing"];
 const BENIGN_SCREEN = { injection: { noul: 0.02 }, substance: { noul: 0.9 }, relevance: { noul: 0.9 } };
 const VALID_FIND = { best: pick("a", ["a", "b"]), exists: { noul: 0.95 } };
 
+async function checkAnswer(name, args, answers, check) {
+  await withMock(answers, async (client) => {
+    const result = await client.callTool({ name, arguments: args });
+    assert.notEqual(result.isError, true);
+    check(payload(result));
+  });
+}
+
+function invalidScreen(body) {
+  assert.equal(body.status, "invalid_response");
+  assert.equal(body.recommendation.action, "review");
+}
+function invalidFind(body) {
+  assert.equal(body.status, "invalid_response");
+  assert.equal(body.exists_verdict, null);
+  assert.deepEqual(body.top, []);
+}
+function invalidClaim(result) {
+  assert.equal(result.status, "invalid_response");
+  assert.equal(result.verdict, "unknown");
+  assert.equal(result.action, "review");
+  assert.equal(result.confidence, null);
+  assert.equal(result.probabilities, null);
+  assert.equal(result.supporting_evidence, null);
+}
+
+for (const purpose of [undefined, "check the homepage for errors"]) {
+  for (const key of purpose ? ["injection", "substance", "relevance"] : ["injection", "substance"]) {
+    for (const noul of [undefined, null, "0.1", -0.1, 1.1, true]) {
+      test(`verdict_screen rejects ${key}=${String(noul)} with purpose=${String(purpose)}`, async () => {
+        const answers = { ...BENIGN_SCREEN, [key]: noul === undefined ? undefined : { noul } };
+        await checkAnswer("verdict_screen", { text: SCREEN_ARGS.text, purpose }, answers, (body) => {
+          invalidScreen(body);
+          assert.equal(body.probabilities[key], null);
+        });
+      });
+    }
+  }
+}
+
