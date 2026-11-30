@@ -678,3 +678,44 @@ test("local endpoint fails closed in the tools for answers malformed per questio
   );
 });
 
+test("local endpoint rejects malformed or incomplete usage", async () => {
+  const cases = [
+    { input_tokens: 10 }, // output_tokens missing
+    { input_tokens: "10", output_tokens: 5 }, // non-numeric
+    { input_tokens: -1, output_tokens: 5 }, // negative
+    [], // not an object
+  ];
+  for (const usage of cases) {
+    await withMock(
+      (request) => ({ relation_claim0: pick("supports", Object.keys(request.questions.relation_claim0.criteria)) }),
+      async (client) => {
+        const result = await client.callTool({
+          name: "verdict_verify",
+          arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+        });
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, /usage must report finite non-negative input_tokens and output_tokens/);
+      },
+      localEnv,
+      { usage },
+    );
+  }
+});
+
+test("local endpoint tolerates an absent usage block and reports zeros", async () => {
+  await withMock(
+    (request) => ({ relation_claim0: pick("supports", Object.keys(request.questions.relation_claim0.criteria)) }),
+    async (client) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      const body = payload(result);
+      assert.equal(body.results[0].verdict, "verified");
+      assert.deepEqual(body.usage, { input_tokens: 0, output_tokens: 0 });
+    },
+    localEnv,
+    { usage: null },
+  );
+});
+
