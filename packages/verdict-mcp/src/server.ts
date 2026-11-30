@@ -642,3 +642,38 @@ tools.registerTool(
     const classes = rawClasses.map((c, i) => {
       let external: string;
       if (c.id != null) {
+        external = c.id;
+      } else {
+        external = `class${i}`;
+        let suffix = 2;
+        while (usedClassIds.has(external)) external = `class${i}_${suffix++}`;
+      }
+      usedClassIds.add(external);
+      return { external, key: `c${i}`, description: truncate(c.description, MAX_ITEM_CHARS) };
+    });
+    if (items.length * classes.length > 8_000) {
+      throw new Error(
+        `Batch too large: ${items.length} items x ${classes.length} classes exceeds the 8,000 item-class budget. Split the batch.`,
+      );
+    }
+
+    // The catalog lives once in shared state; each question carries only its
+    // own item text in its instructions, and criteria are bare keys. Request
+    // size scales with items + catalog, not items x catalog.
+    const state = {
+      purpose: purpose ?? "Assign each item to exactly one class.",
+      context: context ?? null,
+      classes: classes.map((c) => ({ id: c.key, description: c.description })),
+    };
+    const criteria: Record<string, null> = Object.create(null);
+    for (const c of classes) criteria[c.key] = null;
+    const questions: Record<string, unknown> = {};
+    for (const item of items) {
+      questions[item.key] = choice(
+        { task: "Which class does this item belong to?", item: { id: item.key, text: item.text } },
+        criteria,
+      );
+    }
+
+    const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal);
+
