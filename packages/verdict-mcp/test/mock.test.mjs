@@ -2208,3 +2208,35 @@ test("unknown top-level input keys are rejected instead of silently stripped", a
   });
 });
 
+test("unknown keys inside fixed nested input objects are rejected", async () => {
+  // Nested strict: extra keys on a candidate/class/field item are errors too,
+  // so a client cannot smuggle in fields the tool never reads.
+  const cases = [
+    {
+      name: "verdict_find",
+      arguments: { query: "q", candidates: [{ id: "a", text: "Alpha", weight: 2 }] },
+    },
+    {
+      name: "verdict_classify",
+      arguments: { items: [{ id: "i", text: "t" }], classes: [{ id: "c", description: "d", priority: 1 }, { id: "c2", description: "d2" }] },
+    },
+    {
+      name: "verdict_extract",
+      arguments: { document: "v1.2.3", fields: [{ id: "version", pattern: "[0-9.]+", description: "d", fallback: "0" }] },
+    },
+  ];
+  for (const { name, arguments: toolArguments } of cases) {
+    await withMock(null, async (client, requests) => {
+      let errored = false;
+      try {
+        const result = await client.callTool({ name, arguments: toolArguments });
+        errored = result.isError === true;
+      } catch {
+        errored = true;
+      }
+      assert.ok(errored, `${name} accepted an unknown nested key`);
+      assert.equal(requests.length, 0, `${name} ran despite the unknown nested key`);
+    });
+  }
+});
+
