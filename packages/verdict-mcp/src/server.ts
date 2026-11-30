@@ -1948,3 +1948,52 @@ tools.registerTool(
     const compositeFloor = composite_floor ?? DEFAULT_COMPOSITE_FLOOR;
     const evidence = normalizeEvidence(rawEvidence as never);
 
+    if (Boolean(diff) === Boolean(files)) {
+      return {
+        ...text({
+          tool: "verdict_gate",
+          error: "provide exactly one of diff (whole-change review) or files (per-file review).",
+        }),
+        isError: true,
+      };
+    }
+    const perFile = files ?? null;
+
+    // Avoid spending a paid call on an evidence set that cannot fit.
+    if (evidence.length > MAX_GATE_EVIDENCE_ITEMS) {
+      return {
+        ...text({
+          tool: "verdict_gate",
+          error: `evidence exceeds ${MAX_GATE_EVIDENCE_ITEMS} items; split the gate or trim the evidence.`,
+        }),
+        isError: true,
+      };
+    }
+    const evidenceChars = evidence.reduce((sum, item) => sum + item.text.length, 0);
+    if (evidenceChars > MAX_GATE_EVIDENCE_CHARS) {
+      return {
+        ...text({
+          tool: "verdict_gate",
+          error: `evidence exceeds the ${MAX_GATE_EVIDENCE_CHARS.toLocaleString("en-US")}-character aggregate budget; split the gate or trim the evidence.`,
+        }),
+        isError: true,
+      };
+    }
+    if (perFile) {
+      // Same combined-state budget as verdict_review: request + tests + every file
+      // diff together (evidence has its own budget above).
+      const stateChars =
+        request.length +
+        (tests?.length ?? 0) +
+        perFile.reduce((sum, file) => sum + file.diff.length, 0);
+      if (stateChars > MAX_REVIEW_FILES_TOTAL_CHARS) {
+        return {
+          ...text({
+            tool: "verdict_gate",
+            error: `request, tests, and files together exceed the ${MAX_REVIEW_FILES_TOTAL_CHARS.toLocaleString("en-US")}-character combined budget; split the gate or trim the inputs.`,
+          }),
+          isError: true,
+        };
+      }
+    }
+
