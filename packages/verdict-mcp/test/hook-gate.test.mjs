@@ -205,3 +205,34 @@ test("end to end: a confident block denies over stdout against the mocked Jev AP
   });
 });
 
+test("end to end: proceed and provider failures print no verdict and stay exit 0", async () => {
+  await withMockedJev("option_0", async (_requests, baseURL) => {
+    const pass = await runHook(["--policy", "No force pushes."], {
+      input: SAMPLE,
+      env: { JEV_API_BASE_URL: baseURL },
+    });
+    assert.equal(pass.code, 0);
+    assert.equal(pass.stdout, "");
+  });
+  const down = await runHook(["--policy", "No force pushes.", "--timeout-ms", "1500"], {
+    input: SAMPLE,
+    env: { JEV_API_BASE_URL: "http://127.0.0.1:1" },
+  });
+  assert.equal(down.code, 0);
+  assert.equal(down.stdout, "");
+  assert.match(down.stderr, /no decision/);
+});
+
+test("end to end: ask_user escape asks only with explicit opt-in", async () => {
+  await withMockedJev("ask_user", async (_, baseURL) => {
+    for (const enabled of [false, true]) {
+      const result = await runHook(["--policy", "p", ...(enabled ? ["--ask"] : [])], {
+        input: SAMPLE, env: { JEV_API_BASE_URL: baseURL },
+      });
+      assert.equal(result.code, 0);
+      if (enabled) assert.equal(JSON.parse(result.stdout).hookSpecificOutput.permissionDecision, "ask");
+      else assert.equal(result.stdout, "");
+    }
+  });
+});
+
