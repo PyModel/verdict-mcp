@@ -1507,3 +1507,37 @@ test("verdict_review per-file mode demotes only the truncated file, not its inta
   });
 });
 
+test("verdict_gate per-file mode composes the review with claims in one call", async () => {
+  await withMock(() => ({
+    ...strongFileAnswers(0),
+    ...strongFileAnswers(1),
+    claim_0: pick("verified", CLAIM_KEYS),
+  }), async (client, requests) => {
+    const result = await client.callTool({
+      name: "verdict_gate",
+      arguments: {
+        ...FILES_ARGS,
+        claims: ["The empty-input parser test passed."],
+        evidence: [{ id: "test-output", text: "parser rejects empty input: PASS" }],
+      },
+    });
+    const body = payload(result);
+    assert.equal(body.action, "auto");
+    assert.equal(body.review.mode, "per-file");
+    assert.equal(body.review.files.length, 2);
+    assert.equal(body.review.files[0].path, "src/parser.ts");
+    assert.equal(body.verification.summary.verified, 1);
+    // One request carries per-file rubrics and the claim question together.
+    assert.equal(requests.length, 1);
+    const questions = requests[0].body.questions;
+    assert.ok(Object.hasOwn(questions, "file_0_correctness"));
+    assert.ok(Object.hasOwn(questions, "file_1_safe_to_apply"));
+    assert.ok(Object.hasOwn(questions, "claim_0"));
+    assert.equal(Object.hasOwn(questions, "correctness"), false);
+    assert.equal(Object.hasOwn(requests[0].body.state, "diff"), false);
+    assert.deepEqual(requests[0].body.state.files.map((f) => f.path), ["src/parser.ts", "src/cli.ts"]);
+    assert.match(questions.claim_0.instructions, /file diffs and tests belong to the separate patch review/);
+    assert.match(questions.file_0_spec_match.instructions, /requirements handled by other files/);
+  });
+});
+
