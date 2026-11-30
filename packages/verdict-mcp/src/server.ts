@@ -454,3 +454,41 @@ tools.registerTool(
     const state = { propositions: items, context: contextItems.length ? contextItems : null };
     const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal);
 
+    const rows = items.map((p) => ({
+      id: p.id,
+      proposition: p.text,
+      probability: validateNoulAnswer(answers[`p_${p.id}`]),
+    }));
+    if (rows.some((r) => r.probability === null)) {
+      // Fail closed: a missing or malformed probability must never surface as
+      // a label or an auto classification, and no `auto: true` may appear.
+      return text({
+        tool: "verdict_noul",
+        model,
+        provider,
+        status: "invalid_response",
+        results: rows.map((r) => ({ ...r, label: null, auto: false })),
+        invalid: rows.filter((r) => r.probability === null).map((r) => r.id),
+        thresholds: { auto_accept: autoAccept },
+        usage,
+      });
+    }
+    const results = rows.map((r) => {
+      const p = r.probability as number;
+      // p + autoAccept <= 1 rather than p <= 1 - autoAccept: decimal
+      // subtraction (1 - 0.9 = 0.0999...) would misclassify p = 0.1.
+      const label = p >= autoAccept ? "likely" : p + autoAccept <= 1 ? "unlikely" : "uncertain";
+      return { ...r, label, auto: label !== "uncertain" };
+    });
+    return text({
+      tool: "verdict_noul",
+      model,
+      provider,
+      status: "ok",
+      results,
+      thresholds: { auto_accept: autoAccept },
+      usage,
+    });
+  },
+);
+
