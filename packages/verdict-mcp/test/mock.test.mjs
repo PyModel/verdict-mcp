@@ -230,3 +230,40 @@ test("local endpoint does not retry a non-retryable status", async () => {
   );
 });
 
+test("local endpoint never retries an unparseable 200 body", async () => {
+  // Parse failures are protocol violations, not transient errors.
+  await withMock(
+    {},
+    async (client, requests) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /invalid response/i);
+      assert.equal(requests.length, 1);
+    },
+    localEnv,
+    { raw: "not json at all" },
+  );
+});
+
+test("local endpoint aborts an oversized response body without retrying", async () => {
+  // The byte ceiling is enforced while streaming, not after buffering, and
+  // oversized bodies are never re-fetched.
+  await withMock(
+    {},
+    async (client, requests) => {
+      const result = await client.callTool({
+        name: "verdict_verify",
+        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+      });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /exceeded 1000000 bytes/);
+      assert.equal(requests.length, 1);
+    },
+    localEnv,
+    { raw: "x".repeat(1_050_000) },
+  );
+});
+
