@@ -384,3 +384,42 @@ tools.registerTool(
   },
 );
 
+// ─────────────────────────────────────────────────────────────────────────────
+// verdict_noul
+// ─────────────────────────────────────────────────────────────────────────────
+tools.registerTool(
+  "verdict_noul",
+  {
+    title: "Calibrated probability for propositions",
+    description:
+      "Return a calibrated probability for each stated proposition with Jev, in one batched request: " +
+      "high means likely, low means unlikely, middling means genuinely uncertain. Supplied context informs the " +
+      "judgment but is not a proof guarantee; to test claims strictly against evidence, including whether the " +
+      "evidence is merely silent, use verdict_verify instead.",
+    inputSchema: strictShape({
+      propositions: z
+        .array(z.string().min(1).max(MAX_PROPOSITION_CHARS))
+        .min(1)
+        .max(MAX_PROPOSITIONS)
+        .refine((arr) => arr.every((p) => p.trim().length > 0), {
+          message: "propositions must not be blank",
+        })
+        .describe(
+          `Propositions to judge, each a single testable statement. Up to ${MAX_PROPOSITIONS} per call, ${MAX_PROPOSITION_CHARS} chars each.`,
+        ),
+      context: evidenceSchema.optional().describe(
+        "Optional context the propositions are judged against: one document or evidence items. When omitted, the model's own knowledge applies.",
+      ),
+      auto_accept: z
+        .number()
+        .gt(0.5)
+        .max(1)
+        .optional()
+        .describe(
+          "Decisiveness threshold: probability at or above this marks the proposition likely, at or below (1 - this) unlikely, between them uncertain. Must exceed 0.5. Default 0.85.",
+        ),
+    }),
+  },
+  async ({ propositions, context: rawContext, auto_accept }, ctx) => {
+    const autoAccept = auto_accept ?? 0.85;
+
