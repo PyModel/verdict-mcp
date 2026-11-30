@@ -23,3 +23,52 @@ const CHILD_PROGRAM = `
   }
 `;
 
+test("the root and /server entries import without booting a transport", async () => {
+  // A child process is the honest witness: if the import started a stdio
+  // transport the child would hold stdin open and hit the timeout instead of
+  // exiting 0; if it booted HTTP it would listen, same outcome. The banner
+  // assertion catches a boot that somehow stays idle.
+  await new Promise((resolve, reject) => {
+    execFile(
+      process.execPath,
+      ["--input-type=module", "-e", CHILD_PROGRAM],
+      { cwd: packageRoot, timeout: 15_000 },
+      (error, _stdout, stderr) => {
+        if (error) {
+          const reason = { 2: "createServer missing", 3: "MODEL missing", 4: "createServer not a fresh-instance factory" }[error.code] ?? "import failed";
+          return reject(new Error(`${reason}: ${stderr}`));
+        }
+        assert.doesNotMatch(stderr ?? "", /\[verdict-mcp\] ready/, "an import entry must not print the boot banner");
+        resolve();
+      },
+    );
+  });
+});
+
+test("the bin entry prints its version and help without booting", async () => {
+  const pkg = JSON.parse(
+    await import("node:fs/promises").then((fs) => fs.readFile(new URL("../package.json", import.meta.url), "utf8")),
+  );
+  const run = (args) =>
+    new Promise((resolve, reject) => {
+      execFile(
+        process.execPath,
+        [rootEntry, ...args],
+        { cwd: packageRoot, timeout: 15_000 },
+        (error, stdout, stderr) => {
+          if (error) return reject(new Error(`${args.join(" ")} failed: ${stderr}`));
+          resolve(stdout);
+        },
+      );
+    });
+
+  assert.equal((await run(["--version"])).trim(), pkg.version);
+  assert.equal((await run(["-v"])).trim(), pkg.version);
+
+  const help = await run(["--help"]);
+  assert.match(help, /Usage:\n\s+verdict-mcp/);
+  assert.match(help, /verdict_gate/);
+  assert.match(help, /VERDICT_MCP_MODEL/);
+  assert.doesNotMatch(help, /\[verdict-mcp\] ready/);
+});
+
