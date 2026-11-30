@@ -167,3 +167,40 @@ import {
   rerankByScore,
 } from "../dist/lib.js";
 
+test("rerankByScore sorts by index-aligned relevance descending", () => {
+  const candidates = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  const ranked = rerankByScore(candidates, [0.2, 0.9, 0.5]);
+  assert.deepEqual(ranked.map((c) => c.id), ["b", "c", "a"]);
+  assert.equal(ranked[0].relevance, 0.9);
+  // ties keep original order (stable sort)
+  const tied = rerankByScore(candidates, [0.5, 0.5, 0.5]);
+  assert.deepEqual(tied.map((c) => c.id), ["a", "b", "c"]);
+});
+
+test("rerank/compare/extract caps stay sane", () => {
+  assert.ok(MAX_RERANK_CANDIDATES >= 2 && MAX_RERANK_CANDIDATES <= 250);
+  assert.ok(MAX_RERANK_TOTAL_CHARS >= 10_000 && MAX_RERANK_TOTAL_CHARS <= 250_000);
+  assert.ok(MAX_COMPARE_ASPECTS >= 1 && MAX_COMPARE_ASPECTS <= 20);
+  assert.ok(MAX_EXTRACT_FIELDS >= 1 && MAX_EXTRACT_FIELDS <= 64);
+  assert.ok(MAX_EXTRACT_CANDIDATES >= 2 && MAX_EXTRACT_CANDIDATES <= 50);
+  assert.ok(MAX_EXTRACT_CANDIDATE_CHARS >= 200 && MAX_EXTRACT_CANDIDATE_CHARS <= 4_000);
+});
+
+test("COMPARE_RELATIONS and ASPECT_RELATIONS share the same three keys", () => {
+  const overall = Object.keys(COMPARE_RELATIONS).sort();
+  const aspect = Object.keys(ASPECT_RELATIONS).sort();
+  assert.deepEqual(overall, ["contradicts", "different_facts", "same_fact"]);
+  assert.deepEqual(overall, aspect);
+});
+
+// ── verdict_review / verdict_gate helpers ────────────────────────────────────────────
+
+test("resolvePolicyThresholds fills and validates the threshold pair", () => {
+  assert.deepEqual(resolvePolicyThresholds(0.8), { autoAccept: 0.8, reviewAt: 0.5 });
+  // a lone low auto_accept cannot invert the pair
+  assert.deepEqual(resolvePolicyThresholds(0.3), { autoAccept: 0.3, reviewAt: 0.3 });
+  assert.deepEqual(resolvePolicyThresholds(0.9, 0.6), { autoAccept: 0.9, reviewAt: 0.6 });
+  assert.throws(() => resolvePolicyThresholds(0.5, 0.8), /0 <= review_at <= auto_accept <= 1/);
+  assert.throws(() => resolvePolicyThresholds(1.2), /0 <= review_at <= auto_accept <= 1/);
+});
+
