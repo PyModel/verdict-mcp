@@ -1272,3 +1272,35 @@ tools.registerTool(
   },
 );
 
+// ─────────────────────────────────────────────────────────────────────────────
+// verdict_audit
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Every check is framed so true = something is wrong with the value, so one
+// max-gated threshold routes the record; a mean would dilute a fired flag.
+const AUDIT_CHECKS: Record<string, { question: string; yes: string; no: string }> = {
+  hallucinated: {
+    question:
+      "Is `records[i].value` unsupported by, or absent from, the `source`? Judge only against the source text, not world knowledge.",
+    yes: "the value is not supported by, or is absent from, the source",
+    no: "the value is supported by the source",
+  },
+  off_target: {
+    question:
+      "Does the `source` fail to genuinely provide what `records[i].request` asks for, so `records[i].value` was pulled from incidental text?",
+    yes: "the source does not genuinely provide this value; it was pulled from incidental text",
+    no: "the source genuinely provides this value",
+  },
+  incomplete: {
+    question: "Does `records[i].value` fail to capture what the `source` supports for `records[i].request`?",
+    yes: "the value fails to capture what the source supports",
+    no: "the value captures what the source supports",
+  },
+  format: {
+    question:
+      "Does `records[i].value` violate the format or constraints implied by `records[i].request` (for example date format, units, or enumeration membership)?",
+    yes: "the value violates the implied format or constraints",
+    no: "the value satisfies the implied format or constraints",
+  },
+};
+
