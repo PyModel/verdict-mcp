@@ -102,3 +102,25 @@ test("--http on loopback without a token rejects a foreign Host or Origin (DNS r
   }
 });
 
+test("--http defaults to a loopback bind when HOST is unset", async () => {
+  const child = spawn(process.execPath, [serverPath, "--http"], {
+    env: { PATH: process.env.PATH, JEV_API_BASE_URL: "http://127.0.0.1:1", PORT: "0" },
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  try {
+    const url = await new Promise((resolve, reject) => {
+      child.stderr.on("data", (chunk) => {
+        stderr += chunk;
+        const match = stderr.match(/stateless HTTP at (\S+)/);
+        if (match) resolve(new URL(match[1]));
+      });
+      child.once("exit", (code) => reject(new Error(`server exited ${code}: ${stderr}`)));
+    });
+    assert.ok(["127.0.0.1", "[::1]"].includes(url.hostname), `non-loopback default bind: ${url.hostname}`);
+  } finally {
+    child.kill("SIGTERM");
+  }
+});
+
