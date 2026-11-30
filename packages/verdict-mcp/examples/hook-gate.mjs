@@ -117,3 +117,51 @@ export function mapDecision(result, { blockThreshold = DEFAULT_BLOCK_THRESHOLD, 
   return null;
 }
 
+export function harnessOutput({ permissionDecision, permissionDecisionReason }) {
+  return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason } };
+}
+
+// One judgment over an injected callTool so tests can stub the MCP round trip.
+export async function judge(callTool, payload, options) {
+  const response = await callTool({ name: "verdict_decide", arguments: buildDecision(payload, options.policy) });
+  if (response.isError) throw new Error("verdict_decide returned a tool error");
+  const block = response.content?.find((item) => item.type === "text");
+  if (!block) throw new Error("verdict_decide returned no text payload");
+  return mapDecision(JSON.parse(block.text), options);
+}
+
+function parseArgs(argv) {
+  const options = { policy: null, policyFile: null, blockThreshold: DEFAULT_BLOCK_THRESHOLD, askEnabled: false, skip: null, timeoutMs: DEFAULT_TIMEOUT_MS, dryRun: false };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    const next = () => {
+      if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
+      return argv[++i];
+    };
+    if (arg === "--policy") options.policy = next();
+    else if (arg === "--policy-file") options.policyFile = next();
+    else if (arg === "--block-threshold") options.blockThreshold = Number(next());
+    else if (arg === "--ask") options.askEnabled = true;
+    else if (arg === "--skip") options.skip = next();
+    else if (arg === "--timeout-ms") options.timeoutMs = Number(next());
+    else if (arg === "--dry-run") options.dryRun = true;
+    else throw new Error(`Unknown argument: ${arg}`);
+  }
+  if (Boolean(options.policy) === Boolean(options.policyFile)) {
+    throw new Error("Pass exactly one of --policy or --policy-file");
+  }
+  for (const [name, value] of [["--block-threshold", options.blockThreshold], ["--timeout-ms", options.timeoutMs]]) {
+    if (!Number.isFinite(value) || value <= 0) throw new Error(`${name} must be a positive number`);
+  }
+  if (options.blockThreshold < 0.5 || options.blockThreshold > 1) throw new Error("--block-threshold must be between 0.5 and 1");
+  if (!Number.isInteger(options.timeoutMs) || options.timeoutMs > 60_000) throw new Error("--timeout-ms must be an integer between 1 and 60000");
+  if (options.skip) {
+    try {
+      options.skip = new RegExp(options.skip);
+    } catch {
+      throw new Error("--skip is not a valid regular expression");
+    }
+  }
+  return options;
+}
+
