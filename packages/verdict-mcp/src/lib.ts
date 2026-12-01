@@ -4,8 +4,6 @@ export const MAX_CANDIDATES = 250;
 
 export const MAX_CANDIDATE_CHARS = 2000;
 
-export const PROBABILITY_SUM_TOLERANCE = 0.01 + 1e-12;
-
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -196,7 +194,6 @@ export const MAX_REVIEW_FILE_PATH_CHARS = 500;
 
 export const MAX_CLAIM_CHARS = 2_000;
 
-export const SCORE_MEAN_TOLERANCE = 0.02 + 1e-12;
 
 export const DEFAULT_COMPOSITE_FLOOR = 0.7;
 

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { PROBABILITY_SUM_TOLERANCE } from "../dist/lib.js";
+import { readChoice } from "@pymodel/verdict-mcp-agent-tools";
 
 const serverPath = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const hasEndpoint = Boolean(process.env.JEV_API_BASE_URL);
@@ -104,10 +104,9 @@ test("verdict_classify routes support tickets and preserves external ids", { ski
       assert.deepEqual(Object.keys(item.probabilities).sort(), ["billing", "technical"]);
       const values = Object.values(item.probabilities);
       assert.ok(values.every((p) => Number.isFinite(p) && p >= 0 && p <= 1));
-      assert.ok(Math.abs(values.reduce((sum, p) => sum + p, 0) - 1) <= PROBABILITY_SUM_TOLERANCE);
+      assert.ok(readChoice({ choice: item.classification, probabilities: item.probabilities }, ["billing", "technical"]));
       const ranked = values.slice().sort((a, b) => b - a);
       const selectedProbability = item.probabilities[item.classification];
-      assert.ok(selectedProbability >= ranked[0] - 1e-9);
       assert.ok(Math.abs(item.top_probability - selectedProbability) <= 1e-9);
       assert.ok(Math.abs(item.margin - (ranked[0] - ranked[1])) <= 1e-9);
       assert.equal(
@@ -151,8 +150,10 @@ test("verdict_decide selects the deployment that works offline", { skip: !hasEnd
     );
     const values = Object.values(recommendation.probabilities);
     assert.ok(values.every((p) => Number.isFinite(p) && p >= 0 && p <= 1));
-    assert.ok(Math.abs(values.reduce((sum, p) => sum + p, 0) - 1) <= PROBABILITY_SUM_TOLERANCE);
-    assert.ok(recommendation.probabilities[recommendation.selected] >= Math.max(...values) - 1e-9);
+    assert.ok(readChoice(
+      { choice: recommendation.selected, probabilities: recommendation.probabilities },
+      Object.keys(recommendation.probabilities),
+    ));
     assert.equal(body.requirements_checked, 1);
     assert.ok(Array.isArray(body.checks));
     const offlineCheck = body.checks.find((check) => check.candidate === "local" && check.requirement === 0);

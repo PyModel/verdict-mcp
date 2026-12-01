@@ -1,5 +1,6 @@
 import type { BuiltinDriver } from "../types.js";
 import { isRetryableStatus } from "./retry.js";
+import { inputTooLargeMessage, readInputTooLarge } from "../answers.js";
 
 const BASE_RETRY_DELAY_MS = 500;
 const MAX_RETRY_DELAY_MS = 4_000;
@@ -117,13 +118,26 @@ async function readBodyBounded(response: Response, deadline: Deadline, timeoutMs
   return new TextDecoder().decode(bytes);
 }
 
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function inputTooLargeError(body: unknown): Error | null {
+  const tooLarge = readInputTooLarge(body);
+  return tooLarge ? Object.assign(new Error(inputTooLargeMessage(tooLarge)), { code: "input_too_large" }) : null;
+}
+
 async function fetchWithResilience(
   url: string,
   init: RequestInit,
   deadline: Deadline,
   timeoutMs: number,
   maxAttempts: number,
-): Promise<Response> {
+): Promise<{ response: Response; bodyText: string }> {
   for (let attempt = 1; ; attempt++) {
     let response: Response;
     try {
@@ -134,12 +148,22 @@ async function fetchWithResilience(
       }
       throw error;
     }
-    if (isRetryableStatus(response.status) && attempt < maxAttempts) {
-      await response.body?.cancel().catch(() => {});
+    const retryable = isRetryableStatus(response.status) && attempt < maxAttempts;
+    let bodyText: string;
+    try {
+      bodyText = await readBodyBounded(response, deadline, timeoutMs);
+    } catch (error) {
+      if (!retryable || deadline.signal.aborted) throw error;
       await backoffDelay(attempt, deadline, timeoutMs);
       continue;
     }
-    return response;
+    const deterministic = inputTooLargeError(parsed(bodyText));
+    if (deterministic) throw Object.assign(deterministic, { status: response.status });
+    if (retryable) {
+      await backoffDelay(attempt, deadline, timeoutMs);
+      continue;
+    }
+    return { response, bodyText };
   }
 }
 
@@ -173,7 +197,7 @@ export const local: BuiltinDriver = {
   create(env) {
     const url = assertEndpoint(env);
     const key = env.JEV_API_KEY;
-    const timeoutMs = positiveInt(env.VERDICT_MCP_REQUEST_TIMEOUT_MS, 60_000);
+    const timeoutMs = positiveInt(env.VERDICT_MCP_REQUEST_TIMEOUT_MS, 600_000);
     const maxAttempts = Math.min(6, Math.max(1, positiveInt(env.VERDICT_MCP_MAX_ATTEMPTS, 3)));
     return {
       name: "local",
@@ -183,12 +207,11 @@ export const local: BuiltinDriver = {
         if (key) headers.Authorization = `Bearer ${key}`;
         const deadline = deadlineSignal(signal, timeoutMs);
         try {
-          const response = await fetchWithResilience(url, {
+          const { response, bodyText } = await fetchWithResilience(url, {
             method: "POST",
             headers,
             body: JSON.stringify(images?.length ? { model, state, questions, images } : { model, state, questions }),
           }, deadline, timeoutMs, maxAttempts);
-          const bodyText = await readBodyBounded(response, deadline, timeoutMs);
           if (response.status === 501 && images?.length) {
             throw Object.assign(new Error(IMAGES_UNSUPPORTED), { status: 501, code: "images_unsupported" });
           }
