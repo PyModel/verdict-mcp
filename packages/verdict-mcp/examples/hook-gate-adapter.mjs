@@ -1,5 +1,3 @@
-// Shared by the OpenCode and pi wiring examples. Runtime failures defer;
-// only a valid deny from a successful child may block the host tool call.
 import { spawn } from "node:child_process";
 
 export function runHookGate(payload, args, { timeoutMs = 20_000 } = {}) {
@@ -16,7 +14,6 @@ export function runHookGate(payload, args, { timeoutMs = 20_000 } = {}) {
     };
     const timer = setTimeout(fail, timeoutMs);
     try {
-      // A compiled host such as OpenCode has its own CLI as execPath.
       child = spawn("node", args, { stdio: ["pipe", "pipe", "ignore"] });
       child.on("error", fail);
       child.stdin.on("error", fail);

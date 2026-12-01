@@ -1,0 +1,7 @@
+interface:
+  display_name: "Verdict skill"
+  short_description: "Local judgment tools with calibrated probabilities"
+  default_prompt: "Use $verdict to screen, verify, rank, or gate this work with the verdict-mcp tools."
+
+policy:
+  allow_implicit_invocation: true

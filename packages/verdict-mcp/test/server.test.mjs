@@ -1,7 +1,3 @@
-// Entry-point split (#49): importing the package must register the tools
-// without starting a transport; the bin entry (dist/index.js) keeps booting
-// one when run. All no-boot assertions run in child processes bounded by a
-// timeout, so a boot regression fails fast instead of hanging the suite.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { accessSync, constants } from "node:fs";
@@ -11,8 +7,6 @@ import { fileURLToPath } from "node:url";
 const packageRoot = fileURLToPath(new URL("../", import.meta.url));
 const rootEntry = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 
-// Exit codes distinguish failures inside the child so the assertion message
-// names the defect, not just "child failed".
 const CHILD_PROGRAM = `
   for (const spec of ["@pymodel/verdict-mcp", "@pymodel/verdict-mcp/server"]) {
     const m = await import(spec);
@@ -25,10 +19,6 @@ const CHILD_PROGRAM = `
 `;
 
 test("the root and /server entries import without booting a transport", async () => {
-  // A child process is the honest witness: if the import started a stdio
-  // transport the child would hold stdin open and hit the timeout instead of
-  // exiting 0; if it booted HTTP it would listen, same outcome. The banner
-  // assertion catches a boot that somehow stays idle.
   await new Promise((resolve, reject) => {
     execFile(
       process.execPath,
@@ -74,15 +64,11 @@ test("the bin entry prints its version and help without booting", async () => {
 });
 
 test("the built bin entry is executable", () => {
-  // A workspace bin is a symlink to this file, so a 0644 build fails npx with
-  // EACCES even though the published tarball is fixed up by npm on install.
   accessSync(rootEntry, constants.X_OK);
 });
 
 test("the bin entry still boots and prints the ready banner", async () => {
   await new Promise((resolve, reject) => {
-    // Force the stdio branch: an ambient VERDICT_MCP_TRANSPORT=http would point
-    // this smoke test at the HTTP path and its HOST/token requirements.
     const child = spawn(process.execPath, [rootEntry], {
       stdio: ["pipe", "pipe", "pipe"],
       env: { ...process.env, VERDICT_MCP_TRANSPORT: "stdio" },

@@ -79,7 +79,6 @@ test("--http serves 2025-era and 2026-07-28 clients statelessly behind a bearer 
 
 test("--http on loopback without a token rejects a foreign Host or Origin (DNS rebinding)", async () => {
   const { url, stop } = await startHttp({ HOST: "127.0.0.1", PORT: "0" });
-  // node:http, not fetch: fetch silently drops a caller-set Host header.
   const post = (extra) =>
     new Promise((resolve, reject) => {
       const req = request(url, {
@@ -97,7 +96,6 @@ test("--http on loopback without a token rejects a foreign Host or Origin (DNS r
     for (const extra of [{ host: "evil.example" }, { origin: "https://evil.example" }]) {
       const { status, body } = await post(extra);
       assert.equal(status, 403);
-      // Fixed-string rejection: the attacker-controlled value must not be echoed.
       assert.ok(!body.includes("evil.example"), `reflected rejection value in body: ${body}`);
       assert.equal(JSON.parse(body).error.message, "Forbidden");
     }
@@ -139,14 +137,11 @@ test("--http advertises a static tool list and refuses subscriptions/listen with
       new StreamableHTTPClientTransport(url, { requestInit: { headers: { Authorization: `Bearer ${TOKEN}` } } }),
     );
     try {
-      // A static tool list advertises no listChanged, so capable clients have
-      // no reason to open a listener; an explicit one is refused in-band...
       assert.equal(client.getServerCapabilities()?.tools?.listChanged, false);
       await assert.rejects(
         client.listen({ notifications: { tools: true } }),
         (error) => /subscription|limit|not/i.test(String(error?.message ?? error)),
       );
-      // ...and the refused listener must not occupy the single concurrency slot.
       assert.equal((await client.listTools()).tools.length, 12);
     } finally {
       await client.close();
@@ -158,7 +153,6 @@ test("--http advertises a static tool list and refuses subscriptions/listen with
 
 test("--http sheds load with 429 past VERDICT_MCP_MAX_CONCURRENCY", async () => {
   const { url, stop } = await startHttp({ VERDICT_MCP_MAX_CONCURRENCY: "1", VERDICT_MCP_AUTH_TOKEN: TOKEN });
-  // Hold the one permitted slot open mid-body: raw socket, headers sent, body withheld.
   const held = connect({ host: url.hostname, port: Number(url.port) });
   await once(held, "connect");
   const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
@@ -180,8 +174,6 @@ test("--http sheds load with 429 past VERDICT_MCP_MAX_CONCURRENCY", async () => 
       req.end(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }));
     });
   const authed = () => post({ authorization: `Bearer ${TOKEN}` });
-  // Bounded retry: the slot frees when the held response is written, which can
-  // land just after the first probe observes the headers.
   const authedEventually = async () => {
     for (let i = 0; i < 20; i++) {
       if ((await authed()) === 200) return 200;
@@ -190,13 +182,9 @@ test("--http sheds load with 429 past VERDICT_MCP_MAX_CONCURRENCY", async () => 
     return await authed();
   };
   try {
-    // Auth is checked before the cap: a bad credential gets 401 even when full.
     assert.equal(await post({ authorization: "Bearer wrong-token" }), 401);
     assert.equal(await post({}), 401);
     assert.equal(await authed(), 429);
-    // Release the slot: finish the held body, wait for the response bytes (the
-    // SSE response keeps the socket open, so "close" would never fire), then
-    // drop the socket — freeing the slot happens when the response is written.
     held.on("error", () => {});
     held.end(body);
     await once(held, "data");
@@ -208,7 +196,6 @@ test("--http sheds load with 429 past VERDICT_MCP_MAX_CONCURRENCY", async () => 
   }
 });
 
-// Raw request so the path reaches the server byte-for-byte (no URL normalization).
 function rawPost(url, path, headers = {}) {
   return new Promise((resolve, reject) => {
     const req = request({ host: url.hostname, port: url.port, path, method: "POST", headers: {
@@ -233,7 +220,6 @@ test("--http with VERDICT_MCP_PATH_TOKEN=1 accepts /mcp/<token> and rejects wron
   try {
     assert.equal(await rawPost(url, `/mcp/${TOKEN}`), 200);
     assert.equal(await rawPost(url, "/mcp/wrong-token"), 401);
-    // A malformed escape must be a plain 401, not a URIError that kills the process.
     assert.equal(await rawPost(url, "/mcp/%E0%A4%A"), 401);
     assert.equal(await rawPost(url, `/mcp/${TOKEN}/extra`), 401);
     assert.equal(await rawPost(url, "/mcp", { authorization: `Bearer ${TOKEN}` }), 200);
@@ -247,12 +233,8 @@ test("--http with VERDICT_MCP_PATH_TOKEN=1 accepts /mcp/<token> and rejects wron
 test("--http path-token credentials take precedence over headers when both are present", async () => {
   const { url, stop } = await startHttp({ VERDICT_MCP_AUTH_TOKEN: TOKEN, VERDICT_MCP_PATH_TOKEN: "1" });
   try {
-    // A wrong path token is rejected even with a correct bearer header: the
-    // path form is an alternative credential, not a second factor.
     assert.equal(await rawPost(url, "/mcp/wrong-token", { authorization: `Bearer ${TOKEN}` }), 401);
-    // A correct path token authorizes even with a wrong header.
     assert.equal(await rawPost(url, `/mcp/${TOKEN}`, { authorization: "Bearer wrong" }), 200);
-    // A query string never supplies or invalidates the credential.
     assert.equal(await rawPost(url, `/mcp/${TOKEN}?x=1`), 200);
   } finally {
     await stop();
@@ -276,8 +258,6 @@ test("--http force-closes an active request on SIGTERM", { timeout: 15_000 }, as
   t.after(() => socket.destroy());
   socket.on("error", () => {});
   await once(socket, "connect");
-  // An unfinished body keeps the connection active: server.close() alone waits
-  // for it forever, so the force-close timer is what ends the process.
   socket.write(
     "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{",
   );

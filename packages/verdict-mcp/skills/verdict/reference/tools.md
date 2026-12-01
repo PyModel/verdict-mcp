@@ -4,9 +4,9 @@ One block per tool: arguments that matter, output shape, defaults, limits, failu
 
 ## verdict_screen
 
-Screen text before it enters agent context: prompt injection, substance, and task relevance.
+Screen text or images before they enter agent context: prompt injection, substance, and task relevance.
 
-- Input: `text`; optional `purpose` (enables the relevance judgment and the `skip` action); thresholds `review_at` (default 0.25) and `block_at` (default 0.75).
+- Input: `text`, `images`, or both; optional `purpose` (enables the relevance judgment and the `skip` action); thresholds `review_at` (default 0.25) and `block_at` (default 0.75).
 - Output: `probabilities` (`injection`, `substance`, `relevance` when a purpose was given), `thresholds`, and `recommendation: {action, reason}` with action `pass` | `review` | `block` | `skip`.
 - `skip` = little substance (< 0.3) or off-purpose (< 0.3); `block` = injection ≥ block threshold — show the recommendation and probabilities to the human before using the content.
 - Fail-closed: a malformed model answer returns `status: invalid_response` with `recommendation.action: review`, never a clean pass.
@@ -92,7 +92,7 @@ Audit extracted values against the source text they claim to come from, before t
 - Input: `source` (the document or a dense vision/ASR transcript, ≤ 50,000 chars); `records[]` (up to 32, each `{id, request, value}` — `request` ≤ 500 chars saying what was to be extracted, `value` ≤ 2,000 chars verbatim, empty if the extractor returned nothing); optional `wrong_at` (default 0.7, must be ≥ 0.5).
 - Output per record: `checks` (per failure mode: `hallucinated`, `off_target`, `incomplete`, `format` — or just `absence` for an empty value), `p_wrong` (the max over checks), `action` `ok` | `wrong` | `invalid_response`; plus overall `action` `pass` | `review` (truncated source) | `escalate` and `summary` (`records`, `flagged`, `invalid`).
 - Every check is framed so yes = something is wrong; the gate is the max, never a mean — one fired flag cannot be diluted by clean siblings. A `wrong` record is a fabrication or omission signal: escalate, do not re-run the extractor with the same prompt.
-- Multimodal intake: when the original text exists, audit against it directly. Otherwise your vision/ASR model produces the transcript and the values; `verdict_screen` the transcript (honor `block`/`review` before passing it on — the screen protects your context, not the upstream model, which already consumed the untrusted material), `verdict_audit` the values against it, then judge with the other tools. Jev reads text only; it never sees pixels or audio. The audit cross-checks two text artifacts, usually from one host model: a shared misreading can pass, and `pass` means no check crossed the threshold, not that the source was verified.
+- Multimodal intake: when the original text exists, audit against it directly. Otherwise your vision/ASR model produces the transcript and the values; `verdict_screen` the transcript (honor `block`/`review` before passing it on — the screen protects your context, not the upstream model, which already consumed the untrusted material), `verdict_audit` the values against it, then judge with the other tools. For screenshots and scans, pass the file paths in `images` instead (see Images below); recordings still need a transcript. The audit cross-checks two text artifacts, usually from one host model: a shared misreading can pass, and `pass` means no check crossed the threshold, not that the source was verified.
 - Fail-closed: a malformed answer marks the record `invalid_response` and escalates; a truncated source demotes `pass` to `review`.
 
 ## verdict_review
@@ -120,3 +120,11 @@ Patch review plus completion claims checked against evidence, in one call.
 5. Preserve item ids across batches so results stay joinable.
 6. Default auto needs top ≥ 0.85 and margin ≥ 0.50; tighten for consequential or weakly calibrated decisions, and validate thresholds against a human-labelled sample before large runs.
 7. Treat `review` and `invalid_response` separately; neither is an accepted classification.
+
+## Images
+
+`verdict_screen`, `verdict_verify`, `verdict_noul`, `verdict_classify`, `verdict_decide` and `verdict_gate` accept `images`: up to 8 PNG, JPEG or WebP images (5 MiB each, 20 MiB in all) that every question in the call looks at.
+
+- Over stdio an entry is an absolute file path or a base64 data URL; over HTTP only data URLs. File contents are checked by their leading bytes, not their names.
+- Images go only to a local Verdict endpoint (`JEV_PROVIDER=local`) started with the vision projector. Hosted providers refuse them, and a server without image support fails the call at once instead of retrying.
+- Bad or oversized images fail the call before any request is sent.

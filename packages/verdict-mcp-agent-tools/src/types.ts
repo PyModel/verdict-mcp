@@ -1,11 +1,9 @@
-// Shared contracts for the transport layer. Kept separate from the registry so
-// transports depend on stable types, not on the module that imports them.
-
 export interface JevTransportInput {
   state: unknown;
   questions: Record<string, unknown>;
   model: string;
   signal: AbortSignal;
+  images?: readonly string[];
 }
 
 export interface JevTransportReply {
@@ -16,6 +14,7 @@ export interface JevTransportReply {
 
 export interface JevTransport {
   readonly name: string;
+  readonly supportsImages?: boolean;
   ask(input: JevTransportInput): Promise<JevTransportReply>;
 }
 
@@ -46,7 +45,8 @@ export type RejectionCode =
   | "invalid_noul"
   | "invalid_confidence"
   | "invalid_usage"
-  | "invalid_model";
+  | "invalid_model"
+  | "images_unsupported";
 
 export type AskResult =
   | { ok: true; answer: Record<string, JevAnswer>; usage: JevTransportReply["usage"]; model: string; provider: string }

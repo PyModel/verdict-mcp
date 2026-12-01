@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// verdict-mcp CLI: boots the MCP server over stdio (default) or stateless HTTP.
-//
-// This entry is the `verdict-mcp` bin; running it starts a transport. It is NOT
-// the package's import entry: `exports` maps the root import to
-// dist/server.js, which exposes `createServer()` without booting anything,
-// so importing the package from another process never opens stdio or a
-// listener.
 import { createRequire } from "node:module";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { createServer, MODEL } from "./server.js";
@@ -44,9 +37,9 @@ if (argv.includes("--version") || argv.includes("-v")) {
   console.log(HELP);
 } else if (argv.includes("--http") || process.env.VERDICT_MCP_TRANSPORT === "http") {
   const { serveHttp } = await import("./http.js");
-  const { url } = await serveHttp(createServer);
+  const { url } = await serveHttp(() => createServer());
   console.error(`[verdict-mcp] ready — model ${MODEL}, stateless HTTP at ${url}`);
 } else {
-  serveStdio(createServer);
+  serveStdio(() => createServer({ readImageFiles: true }));
   console.error(`[verdict-mcp] ready — model ${MODEL}`);
 }

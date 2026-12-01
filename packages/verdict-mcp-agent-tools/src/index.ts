@@ -1,4 +1,4 @@
-export { ask, resolveTransport } from "./provider.js";
+export { ask, imageSupportError, resolveTransport } from "./provider.js";
 export { openrouterJevModel } from "./transports/openrouter.js";
 export { choice, noul, score } from "./questions.js";
 export type { JevQuestion } from "./questions.js";

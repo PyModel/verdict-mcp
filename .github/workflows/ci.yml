@@ -25,6 +25,8 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v7
+      - name: No comments
+        run: scripts/check-comments.sh
       - name: Set up Node
         uses: actions/setup-node@v7
         with:

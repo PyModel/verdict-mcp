@@ -3,7 +3,6 @@ import type { BuiltinDriver } from "../types.js";
 const TITLE = "verdict-mcp";
 const LATEST = "~typesafe/jev-latest";
 
-/** Map a Jev model name to OpenRouter's Decisions API model ID. */
 export function openrouterJevModel(model: string): string {
   if (model === "jev-latest" || model === "typesafe/jev-latest" || model === LATEST) return LATEST;
   return model.startsWith("typesafe/") ? model : `typesafe/${model}`;
@@ -53,12 +52,9 @@ export const openrouter: BuiltinDriver = {
         if (usage !== undefined && (typeof usage !== "object" || usage === null || Array.isArray(usage))) {
           throw new Error(`OpenRouter decisions API HTTP ${response.status} (invalid usage; ${bytes} response bytes)`);
         }
-        // Report the effective snapshot. Fall back to the requested slug only
-        // when absent; malformed present values reach shared validation.
         const effectiveModel = Object.hasOwn(body, "model") ? body.model : slug;
         return {
           answers: body.answers,
-          // The decisions endpoint does not document usage; absence means zero.
           usage: {
             input_tokens: usage && Object.hasOwn(usage, "input_tokens") ? usage.input_tokens : 0,
             output_tokens: usage && Object.hasOwn(usage, "output_tokens") ? usage.output_tokens : 0,

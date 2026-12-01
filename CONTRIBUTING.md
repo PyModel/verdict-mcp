@@ -35,6 +35,10 @@ npm run build
 npm test
 ```
 
+The code carries no comments: names, types and tests say what it does. `scripts/check-comments.sh` fails CI on a
+comment in TypeScript, JavaScript, shell or workflow files, except shebangs and the version tags on pinned actions.
+Run `scripts/install-hooks.sh` once per clone to run the same check as a pre-commit hook on staged files.
+
 ## Repository layout
 
 | Path | Purpose |
