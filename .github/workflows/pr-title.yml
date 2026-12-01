@@ -1,0 +1,50 @@
+name: pr-title
+
+on:
+  pull_request_target:
+    types: [edited]
+
+permissions: {}
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}-${{ github.event.changes.title != null }}
+  cancel-in-progress: true
+
+jobs:
+  recheck:
+    if: github.event.changes.title != null
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      actions: write
+    steps:
+      - name: Rerun the failed ci jobs with the new title
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" |
+            jq -r --argjson pr "$PR_NUMBER" --arg repo "$HEAD_REPO" --arg ref "$HEAD_REF" '
+              [.workflow_runs[] | select(
+                (.pull_requests | any(.number == $pr)) or
+                ((.pull_requests | length) == 0 and .head_repository.full_name == $repo and .head_branch == $ref)
+              )][0].id // empty')
+          if [[ -z "$run" ]]; then
+            echo "No ci run exists for $HEAD_SHA yet, so it will read the new title when it starts"
+            exit 0
+          fi
+          gh run watch "$run" --repo "$GITHUB_REPOSITORY" --interval 30 > /dev/null
+          read -r status conclusion < <(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json status,conclusion --jq '.status + " " + .conclusion')
+          if [[ "$status" != completed ]]; then
+            echo "::error::ci run $run is still $status after the watch ended, so the title recheck cannot tell whether it failed"
+            exit 1
+          fi
+          if [[ "$conclusion" != failure ]]; then
+            echo "ci run $run ended with $conclusion, so there is nothing to rerun"
+            exit 0
+          fi
+          gh run rerun "$run" --failed --repo "$GITHUB_REPOSITORY"
+          echo "Started a rerun of the failed jobs in ci run $run"
