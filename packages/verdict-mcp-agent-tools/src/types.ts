@@ -4,6 +4,7 @@ export interface JevTransportInput {
   model: string;
   signal: AbortSignal;
   images?: readonly string[];
+  client?: string;
 }
 
 export interface JevTransportReply {

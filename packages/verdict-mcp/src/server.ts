@@ -99,17 +99,24 @@ export function createServer(options: { readImageFiles?: boolean } = {}): McpSer
   );
   for (const [name, config, handler] of toolRegistrations) {
     const run = handler as (...args: unknown[]) => unknown;
-    const scoped = ((...args: unknown[]) => imageSource.run(source, () => run(...args))) as typeof handler;
+    const scope: RequestScope = { images: source, client: () => server.server.getClientVersion()?.name };
+    const scoped = ((...args: unknown[]) => requestScope.run(scope, () => run(...args))) as typeof handler;
     (server.registerTool as (...a: Parameters<RegisterTool>) => unknown)(name, config, scoped);
   }
   return server;
 }
 
-const imageSource = new AsyncLocalStorage<ImageSource>();
+interface RequestScope {
+  images: ImageSource;
+  client: () => string | undefined;
+}
+
+const requestScope = new AsyncLocalStorage<RequestScope>();
 
 async function askJev(state: unknown, questions: Record<string, unknown>, signal?: AbortSignal, images?: readonly string[]) {
-  const loaded = await loadImages(images, imageSource.getStore() ?? { readFilePaths: false });
-  return askProvider(state, questions, MODEL, signal, loaded);
+  const scope = requestScope.getStore();
+  const loaded = await loadImages(images, scope?.images ?? { readFilePaths: false });
+  return askProvider(state, questions, MODEL, signal, loaded, scope?.client());
 }
 
 const text = (payload: unknown) => ({

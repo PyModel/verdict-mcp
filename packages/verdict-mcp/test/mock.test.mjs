@@ -118,6 +118,19 @@ test("local endpoint sends the standard request to the configured endpoint", asy
   );
 });
 
+test("local endpoint names the MCP client in X-Verdict-Client unless VERDICT_MCP_CLIENT overrides it", async () => {
+  const answers = (request) => ({ relation_claim0: pick("supports", Object.keys(request.questions.relation_claim0.criteria)) });
+  const call = (client) => client.callTool({ name: "verdict_verify", arguments: { claims: ["A"], evidence: "A" } });
+  await withMock(answers, async (client, requests) => {
+    await call(client);
+    assert.equal(requests[0].headers["x-verdict-client"], "verdict-mcp-mock-e2e");
+  });
+  await withMock(answers, async (client, requests) => {
+    await call(client);
+    assert.equal(requests[0].headers["x-verdict-client"], "pinned-agent");
+  }, { VERDICT_MCP_CLIENT: "pinned-agent" });
+});
+
 test("local endpoint parses verdicts and reports the endpoint usage and default model", async () => {
   await withMock(
     (request) => ({ relation_claim0: pick("supports", Object.keys(request.questions.relation_claim0.criteria)) }),
