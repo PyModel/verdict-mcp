@@ -1,14 +1,17 @@
-<div align="center">
+<p align="center">
+  <img src="assets/banner.svg" alt="verdict-mcp" width="100%">
+</p>
 
-<img src="assets/banner.svg" alt="Verdict" width="100%" />
-
-[![CI](https://github.com/PyModel/verdict-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/PyModel/verdict-mcp/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/badge/npm-%40pymodel%2Fverdict--mcp-CB3837?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@pymodel/verdict-mcp)
-[![node](https://img.shields.io/badge/node-%E2%89%A522-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
-[![license](https://img.shields.io/github/license/PyModel/verdict-mcp?style=flat-square)](LICENSE)
-[![MCP](https://img.shields.io/badge/MCP-compatible-6E56CF?style=flat-square)](https://modelcontextprotocol.io)
-
-</div>
+<p align="center">
+  <a href="https://github.com/PyModel/verdict-mcp/actions/workflows/ci.yml"><img src="https://github.com/PyModel/verdict-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://www.npmjs.com/package/@pymodel/verdict-mcp"><img src="https://img.shields.io/npm/v/%40pymodel%2Fverdict-mcp?logo=npm&logoColor=white&color=CB3837" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/@pymodel/verdict-mcp"><img src="https://img.shields.io/npm/dt/%40pymodel%2Fverdict-mcp?label=downloads&color=CB3837" alt="npm downloads"></a>
+  <a href="https://hits.sh/github.com/PyModel/verdict-mcp/"><img src="https://hits.sh/github.com/PyModel/verdict-mcp.svg?label=visitors&color=555555" alt="Visitors"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="https://nodejs.org"><img src="https://img.shields.io/badge/node-%E2%89%A522-339933?logo=node.js&logoColor=white" alt="Node 22+"></a>
+  <a href="https://modelcontextprotocol.io"><img src="https://img.shields.io/badge/MCP-compatible-6E56CF" alt="MCP compatible"></a>
+  <a href="https://github.com/PyModel/verdict"><img src="https://img.shields.io/badge/server-Verdict-3478F6?logo=apple&logoColor=white" alt="Verdict server"></a>
+</p>
 
 Twelve MCP tools for the calls agents get wrong: checking a claim against evidence,
 screening untrusted text, choosing by meaning, reviewing a patch, and gating "done".
