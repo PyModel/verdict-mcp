@@ -83,30 +83,37 @@ jobs:
       - run: npm test
       - name: Stage each released package that npm does not have yet
         run: |
-          staged=""
+          summary() { echo "$*" >> "$GITHUB_STEP_SUMMARY"; }
+          summary "## npm"
+          summary
+          any_stage_failed=0
           for workspace in packages/verdict-mcp-agent-tools packages/verdict-mcp; do
             name=$(node -p "require('./$workspace/package.json').name")
             version=$(node -p "require('./$workspace/package.json').version")
             if npm view "$name@$version" version > /dev/null 2>&1; then
               echo "$name@$version is already on npm"
+              summary "- \`$name@$version\` is already on npm."
               continue
             fi
-            npm stage publish --workspace "$workspace" --access public --provenance
-            echo "Staged $name@$version"
-            staged="$staged $name@$version"
-          done
-          {
-            echo "## npm"
-            if [[ -z "$staged" ]]; then
-              echo "Nothing to stage: npm already has every released version."
+            log=$(mktemp)
+            if npm stage publish --workspace "$workspace" --access public --provenance > "$log" 2>&1; then
+              cat "$log"
+              summary "- \`$name@$version\` staged for approval."
             else
-              echo "Staged for approval:$staged"
-              echo
-              echo "Nothing is live until a maintainer approves with 2FA, transport library first:"
-              echo
-              echo "    npm stage list @pymodel/verdict-mcp-agent-tools"
-              echo "    npm stage approve <stage-id>"
-              echo "    npm stage list @pymodel/verdict-mcp"
-              echo "    npm stage approve <stage-id>"
+              cat "$log"
+              any_stage_failed=1
+              summary "- \`$name@$version\` failed to stage. It may already be pending from an earlier run: check \`npm stage list $name\`. npm said:"
+              summary
+              summary '```'
+              tail -n 15 "$log" >> "$GITHUB_STEP_SUMMARY"
+              summary '```'
             fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          done
+          summary
+          summary "Nothing is live until a maintainer approves each staged version with 2FA, transport library first:"
+          summary
+          summary "    npm stage list @pymodel/verdict-mcp-agent-tools"
+          summary "    npm stage approve <stage-id>"
+          summary "    npm stage list @pymodel/verdict-mcp"
+          summary "    npm stage approve <stage-id>"
+          exit "$any_stage_failed"
