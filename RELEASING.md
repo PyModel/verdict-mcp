@@ -21,26 +21,14 @@ push to `main`:
    `scripts/sync-workspace-versions.mjs` on that branch: it copies the server version into
    `packages/verdict-mcp/package.json`, sets the server's `@pymodel/verdict-mcp-agent-tools`
    range to the new transport version, and refreshes `package-lock.json`.
-3. Merging the release pull request tags the release and creates the GitHub release. The
-   workflow then stages each new package version on npm with provenance (`npm stage publish`).
-   A staged version is not installable yet. A version npm already has is skipped, so a rerun
-   is safe.
-4. A maintainer approves each staged version with 2FA, the transport library first so the
-   server's caret range resolves:
+3. Merging the release pull request tags the release, creates the GitHub release, and publishes
+   each new package version to npm with provenance. The transport library is published first,
+   so the server's caret range resolves; if it fails, the server is not published. A version npm
+   already has is skipped, so a rerun is safe. The workflow run's summary lists what it published.
 
-   ```bash
-   npm stage list @pymodel/verdict-mcp-agent-tools
-   npm stage approve <stage-id>
-   npm stage list @pymodel/verdict-mcp
-   npm stage approve <stage-id>
-   ```
-
-   `npm stage reject <stage-id>` drops a version instead. The workflow run's summary lists what
-   it staged.
-
-Merging the release pull request and approving the staged versions are separate steps; each
-needs an explicit go from a maintainer. To stage versions that a failed run left unpublished,
-run the release workflow by hand (Actions > release > Run workflow on `main`).
+Merging the release pull request is the publish step: it changes a public registry, so it needs
+an explicit go from a maintainer. To publish versions that a failed run left unpublished, run the
+release workflow by hand (Actions > release > Run workflow on `main`).
 
 ## Versioning
 
@@ -58,9 +46,8 @@ are kept in step by CI: the `Workspace versions agree` step fails if
 
 - npm trusted publishing: on npmjs.com, for both `@pymodel/verdict-mcp` and
   `@pymodel/verdict-mcp-agent-tools`, add a trusted publisher for the GitHub repository
-  `PyModel/verdict-mcp`, workflow `release.yml`, environment `npm`. Leave "Allow npm publish"
-  and "Allow npm dist-tag" unchecked: the workflow only stages versions, which npm always allows,
-  and nothing goes live without a maintainer's 2FA approval. No npm token is stored in the
+  `PyModel/verdict-mcp`, workflow `release.yml`, environment `npm`, with "Allow npm publish"
+  checked. Releases then publish with no manual approval. No npm token is stored in the
   repository.
 - GitHub: Settings → Actions → General → Workflow permissions must allow GitHub Actions to
   create pull requests, so the bot can open the release pull request.
