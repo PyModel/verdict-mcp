@@ -37,7 +37,6 @@ export const cloudflare: BuiltinDriver = {
         }
         if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error(`Cloudflare AI run HTTP ${response.status} (invalid envelope; ${bytes} response bytes)`);
         if (body.success === false) throw new Error(`Cloudflare AI run HTTP ${response.status} (API unsuccessful; ${bytes} response bytes)`);
-        // The v4 envelope double-nests the model output under result.result.
         const outer = body.result;
         if (outer && typeof outer.state === "string" && outer.state !== "Completed") {
           throw new Error(`Cloudflare AI run HTTP ${response.status} (non-Completed state; ${bytes} response bytes)`);

@@ -1,6 +1,3 @@
-// Shared contracts for the transport layer. Kept separate from the registry so
-// transports depend on stable types, not on the module that imports them.
-
 export interface JevTransportInput {
   state: unknown;
   questions: Record<string, unknown>;

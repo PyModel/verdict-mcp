@@ -12,7 +12,6 @@ updates:
           - minor
           - patch
     ignore:
-      # Types must track the oldest supported Node release, not the newest.
       - dependency-name: "@types/node"
         update-types:
           - version-update:semver-major

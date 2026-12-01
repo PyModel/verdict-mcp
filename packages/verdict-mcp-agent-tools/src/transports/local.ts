@@ -1,10 +1,6 @@
 import type { BuiltinDriver } from "../types.js";
 import { isRetryableStatus } from "./retry.js";
 
-// Local Jev endpoint: the primary transport for verdict-mcp. It speaks the
-// same {model, state, questions} / {answers, usage, model} contract as the
-// hosted providers, so no SDK is involved.
-
 const BASE_RETRY_DELAY_MS = 500;
 const MAX_RETRY_DELAY_MS = 4_000;
 const MAX_RESPONSE_BYTES = 1_000_000;
@@ -110,7 +106,6 @@ async function readBodyBounded(response: Response, deadline: Deadline, timeoutMs
     try {
       reader.releaseLock();
     } catch {
-      // Already released by cancel on some runtimes.
     }
   }
   const bytes = new Uint8Array(total);

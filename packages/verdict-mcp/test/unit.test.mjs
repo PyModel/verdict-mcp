@@ -39,7 +39,6 @@ test("sanitizeId keeps safe characters and drops the rest", () => {
   assert.equal(sanitizeId("a".repeat(100)).length, 64);
 });
 
-
 test("isRecord accepts plain objects and rejects null, arrays, and primitives", () => {
   assert.equal(isRecord({}), true);
   assert.equal(isRecord({ answers: {} }), true);
@@ -115,21 +114,19 @@ test("MAX_CANDIDATES stays within the Jev Choice option limit", () => {
   assert.ok(MAX_CANDIDATES <= 255);
 });
 
-
-
 test("marginOf measures winner-to-runner-up gap", () => {
   assert.ok(Math.abs(marginOf({ a: 0.7, b: 0.2, c: 0.1 }) - 0.5) < 1e-9);
   assert.equal(marginOf({ a: 0.5, b: 0.5 }), 0);
-  assert.equal(marginOf({ only: 0.8 }), 0); // lone probability: no runner-up, margin 0
+  assert.equal(marginOf({ only: 0.8 }), 0);
   assert.equal(marginOf(undefined), 0);
   assert.equal(marginOf(null), 0);
 });
 
 test("classificationDecision requires both top probability and margin", () => {
   assert.equal(classificationDecision(0.9, 0.6, 0.85, 0.5), "auto");
-  assert.equal(classificationDecision(0.9, 0.4, 0.85, 0.5), "review"); // high conf, thin margin
-  assert.equal(classificationDecision(0.8, 0.8, 0.85, 0.5), "review"); // wide margin, low top
-  assert.equal(classificationDecision(0.85, 0.5, 0.85, 0.5), "auto"); // exactly at both gates
+  assert.equal(classificationDecision(0.9, 0.4, 0.85, 0.5), "review");
+  assert.equal(classificationDecision(0.8, 0.8, 0.85, 0.5), "review");
+  assert.equal(classificationDecision(0.85, 0.5, 0.85, 0.5), "auto");
 });
 
 test("catalog and batch caps stay within Jev limits", () => {
@@ -145,7 +142,7 @@ test("contradictsRecommendation flags only the recommended candidate", () => {
     { candidate: "a", requirement: 2, answer: "unknown" },
   ];
   assert.deepEqual(contradictsRecommendation(checks, "a"), [0]);
-  assert.deepEqual(contradictsRecommendation(checks, "b"), [0]); // b also contradicts req 0
+  assert.deepEqual(contradictsRecommendation(checks, "b"), [0]);
   assert.deepEqual(contradictsRecommendation([], "a"), []);
 });
 
@@ -154,7 +151,6 @@ test("decide caps stay sane", () => {
   assert.ok(Object.keys(DECIDE_ESCAPE_HATCHES).length === 3);
 });
 
-// verdict_rerank / verdict_compare / verdict_extract helpers
 import {
   ASPECT_RELATIONS,
   COMPARE_RELATIONS,
@@ -172,7 +168,6 @@ test("rerankByScore sorts by index-aligned relevance descending", () => {
   const ranked = rerankByScore(candidates, [0.2, 0.9, 0.5]);
   assert.deepEqual(ranked.map((c) => c.id), ["b", "c", "a"]);
   assert.equal(ranked[0].relevance, 0.9);
-  // ties keep original order (stable sort)
   const tied = rerankByScore(candidates, [0.5, 0.5, 0.5]);
   assert.deepEqual(tied.map((c) => c.id), ["a", "b", "c"]);
 });
@@ -193,11 +188,8 @@ test("COMPARE_RELATIONS and ASPECT_RELATIONS share the same three keys", () => {
   assert.deepEqual(overall, aspect);
 });
 
-// ── verdict_review / verdict_gate helpers ────────────────────────────────────────────
-
 test("resolvePolicyThresholds fills and validates the threshold pair", () => {
   assert.deepEqual(resolvePolicyThresholds(0.8), { autoAccept: 0.8, reviewAt: 0.5 });
-  // a lone low auto_accept cannot invert the pair
   assert.deepEqual(resolvePolicyThresholds(0.3), { autoAccept: 0.3, reviewAt: 0.3 });
   assert.deepEqual(resolvePolicyThresholds(0.9, 0.6), { autoAccept: 0.9, reviewAt: 0.6 });
   assert.throws(() => resolvePolicyThresholds(0.5, 0.8), /0 <= review_at <= auto_accept <= 1/);
@@ -209,11 +201,8 @@ test("reviewComposite weights rubrics and inverts test gap and blast radius", ()
   assert.ok(Math.abs(perfect - 1) < 1e-9);
   const worst = reviewComposite({ correctness: 0, specMatch: 0, testGap: 2, blastRadius: 2 });
   assert.ok(Math.abs(worst - 0) < 1e-9);
-  // out-of-range scores are clamped, never extrapolated
   const clamped = reviewComposite({ correctness: 9, specMatch: 3, testGap: -1, blastRadius: -5 });
   assert.ok(Math.abs(clamped - perfect) < 1e-9);
-  // weights: correctness 0.4, spec match 0.3, tests 0.15, blast 0.15.
-  // Good tests and tiny blast contribute fully, so zero them to isolate correctness.
   const mid = reviewComposite({ correctness: 2, specMatch: 0, testGap: 2, blastRadius: 2 });
   assert.ok(Math.abs(mid - 0.4) < 1e-9);
 });
@@ -221,20 +210,15 @@ test("reviewComposite weights rubrics and inverts test gap and blast radius", ()
 test("reviewAction gates auto on safe_to_apply, min confidence, and composite floor", () => {
   const pass = { composite: 0.9, safeToApply: 0.95, minConfidence: 0.9 };
   assert.equal(reviewAction({ ...pass, autoAccept: 0.8, reviewAt: 0.5, compositeFloor: 0.7 }), "auto");
-  // composite below the floor demotes to review, not escalate
   assert.equal(reviewAction({ ...pass, composite: 0.5, autoAccept: 0.8, reviewAt: 0.5, compositeFloor: 0.7 }), "review");
-  // a higher floor is respected
   assert.equal(reviewAction({ ...pass, composite: 0.75, autoAccept: 0.8, reviewAt: 0.5, compositeFloor: 0.8 }), "review");
-  // low safe_to_apply or low min confidence escalates via review_at
   assert.equal(reviewAction({ ...pass, safeToApply: 0.4, autoAccept: 0.8, reviewAt: 0.5, compositeFloor: 0.7 }), "escalate");
   assert.equal(reviewAction({ ...pass, minConfidence: 0.2, autoAccept: 0.8, reviewAt: 0.5, compositeFloor: 0.7 }), "escalate");
-  // between review_at and auto_accept reviews
   assert.equal(reviewAction({ ...pass, safeToApply: 0.6, autoAccept: 0.8, reviewAt: 0.5, compositeFloor: 0.7 }), "review");
 });
 
 test("reviewAction treats unknown confidence as escalate even at zero thresholds", () => {
   const pass = { composite: 0.9, safeToApply: 0.95, minConfidence: null };
-  // A bare zero coercion would satisfy auto_accept 0 and review_at 0.
   assert.equal(reviewAction({ ...pass, autoAccept: 0, reviewAt: 0, compositeFloor: 0 }), "escalate");
   assert.equal(reviewAction({ ...pass, autoAccept: 0.8, reviewAt: 0.5, compositeFloor: 0.7 }), "escalate");
 });

@@ -31,7 +31,6 @@ export type {
 const drivers: readonly BuiltinDriver[] = [local, typesafe, openrouter, cloudflare, vercel];
 const providerNames = new Set<string>(drivers.map((driver) => driver.name));
 
-/** Configuration failures are returned verbatim; every other exception is redacted. */
 class ConfigurationError extends Error {}
 
 export function resolveTransport(env: Env = process.env): JevTransport {
@@ -65,7 +64,7 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-const ROUNDING_STEP = 0.005; // worst-case error of one probability rounded to two decimals
+const ROUNDING_STEP = 0.005;
 const MAX_SUM_DRIFT = 0.05;
 
 function distribution(value: unknown, keys: string[]): { ok: true; probabilities: Record<string, number> } | { ok: false; reason: string } {
@@ -82,12 +81,6 @@ function distribution(value: unknown, keys: string[]): { ok: true; probabilities
     entries.push([key, probability]);
     sum += probability as number;
   }
-  // Upstream distributions are rounded to two decimals, so each nonzero entry
-  // can be off by up to 0.005 and the drift grows with how many options carry
-  // weight (a results page with 8 live options can legitimately sum to 0.98).
-  // Permit that rounding drift (never less than one percent, never more than
-  // five, so garbage still fails). The epsilon keeps an exact 1.01 from
-  // failing on IEEE-754.
   const nonzero = entries.filter(([, probability]) => probability > 0).length;
   const tolerance = Math.min(MAX_SUM_DRIFT, Math.max(0.01, ROUNDING_STEP * nonzero)) + 1e-9;
   if (Math.abs(sum - 1) > tolerance) return { ok: false, reason: "distribution must sum to approximately 1" };
@@ -111,7 +104,6 @@ export async function ask(input: JevTransportInput, config: AskConfig = {}): Pro
       message: error instanceof ConfigurationError ? error.message : "Jev provider configuration failed",
     };
   }
-  // Injected transport names are untrusted and never included in error text.
   const provider = typeof transport.name === "string" && (providerNames.has(transport.name) )
     ? transport.name : "unknown";
   const imageError = imageSupportError(transport, input.images);
@@ -120,10 +112,6 @@ export async function ask(input: JevTransportInput, config: AskConfig = {}): Pro
   try {
     reply = await transport.ask(input);
   } catch (error) {
-    // Transports may attach a numeric `status` to HTTP failures; classify it
-    // for callers. The read itself is guarded — an injected transport whose
-    // error throws from a status getter must not break the non-throwing
-    // contract — and the status is a number, never a response body.
     let status: unknown;
     try {
       status = (error as { status?: unknown } | null | undefined)?.status;
@@ -165,8 +153,6 @@ export async function ask(input: JevTransportInput, config: AskConfig = {}): Pro
     if (confidence !== null && (typeof confidence !== "number" || !Number.isFinite(confidence))) return fail(id, "invalid_confidence", "confidence must be finite or null");
     if (question.type === "choice") {
       if (typeof answer.choice !== "string" || !keys.includes(answer.choice)) return fail(id, "invalid_choice", "choice is outside criteria");
-      // Upstream near-ties can differ by one probability step; preserve the
-      // reported choice rather than substituting an argmax (issue #10).
       if (Math.max(...Object.values(probabilities)) - probabilities[answer.choice as string] > 0.01 + 1e-9) return fail(id, "invalid_choice", "choice is not a distribution maximum");
       validated.push([id, { type: "choice", choice: answer.choice as string, probabilities, confidence: confidence as number | null }]);
     } else if (question.type === "score") {

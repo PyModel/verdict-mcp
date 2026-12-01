@@ -26,7 +26,6 @@ async function evaluate({ apiKey, model, state, questions, signal, providerOptio
   return response.json();
 }
 
-// Internal factory seam: tests provide evaluate without replacing ESM exports.
 export function createVercelDriver(evaluateRequest: Evaluation = evaluate): BuiltinDriver {
   return {
     name: "vercel",

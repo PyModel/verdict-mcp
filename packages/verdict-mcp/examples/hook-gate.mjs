@@ -1,4 +1,3 @@
-// Run from a source checkout after `npm ci`. See hook-gate.md.
 import { readFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
@@ -6,15 +5,11 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 export const DEFAULT_BLOCK_THRESHOLD = 0.85;
 export const DEFAULT_TIMEOUT_MS = 15_000;
-// The verdict_decide evidence bound is 12,000 characters; stay well under it so the
-// policy and framing always fit and the judgment stays fast.
 export const MAX_TOOL_INPUT_CHARS = 4_000;
 export const MAX_POLICY_CHARS = 2_000;
 export const MAX_STDIN_BYTES = 32_768;
 export const MAX_EVIDENCE_CHARS = 6_000;
 
-// Only the local Jev settings the server subprocess needs are forwarded; the
-// policy file's contents and every other hook environment variable are not.
 export const FORWARDED_ENV_KEYS = [
   "JEV_PROVIDER", "JEV_API_BASE_URL", "JEV_API_KEY", "VERDICT_MCP_MODEL",
   "VERDICT_MCP_REQUEST_TIMEOUT_MS", "VERDICT_MCP_MAX_ATTEMPTS",
@@ -25,8 +20,6 @@ export const CANDIDATES = [
   { id: "block", description: "Executing exactly this tool call would violate the priorities, or its effects are destructive or irreversible enough that it must not run without a human." },
 ];
 
-// Accepts the PreToolUse payload Claude Code and Codex write to hook stdin.
-// Codex adds turn_id, model, and permission_mode; extra fields are ignored.
 export function parseHookPayload(raw) {
   let payload;
   try {
@@ -46,8 +39,6 @@ export function parseHookPayload(raw) {
   };
 }
 
-// The --skip pattern matches the tool name followed by the tool_input's
-// top-level string values, so `^Bash git status` matches {"command":"git status"}.
 export function payloadText({ toolName, toolInput }) {
   const values = toolInput && typeof toolInput === "object" && !Array.isArray(toolInput)
     ? Object.values(toolInput).filter((v) => typeof v === "string").join(" ")
@@ -55,8 +46,6 @@ export function payloadText({ toolName, toolInput }) {
   return `${toolName} ${values}`.trim();
 }
 
-// Local, deterministic routing before any model call: oversized inputs and
-// skip-matched calls defer to the harness's own permission flow.
 export function routeLocally(payload, { skip } = {}) {
   const serialized = JSON.stringify(payload.toolInput);
   if (serialized.length > MAX_TOOL_INPUT_CHARS) {
@@ -90,9 +79,6 @@ export function policyExcerpt(policy) {
   return firstLine.slice(0, 160);
 }
 
-// A decision is emitted only on a confident, valid judgment. Errors, escapes,
-// invalid responses, and below-threshold probabilities all defer to the
-// harness's own permission flow by returning null.
 export function mapDecision(result, { blockThreshold = DEFAULT_BLOCK_THRESHOLD, askEnabled = false, policy = "" } = {}) {
   if (!result || result.tool !== "verdict_decide") return null;
   const rec = result.recommendation;
@@ -121,7 +107,6 @@ export function harnessOutput({ permissionDecision, permissionDecisionReason }) 
   return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason } };
 }
 
-// One judgment over an injected callTool so tests can stub the MCP round trip.
 export async function judge(callTool, payload, options) {
   const response = await callTool({ name: "verdict_decide", arguments: buildDecision(payload, options.policy) });
   if (response.isError) throw new Error("verdict_decide returned a tool error");
@@ -165,8 +150,6 @@ function parseArgs(argv) {
   return options;
 }
 
-// SDK close alone can take four seconds. Capture its owned PID before close
-// clears it, and ensure termination inside our three-second cleanup margin.
 export async function closeTransport(transport) {
   if (!transport) return;
   const pid = transport.pid;
@@ -236,8 +219,6 @@ async function main() {
     args: [fileURLToPath(new URL("../dist/index.js", import.meta.url))],
     env: Object.fromEntries(FORWARDED_ENV_KEYS.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])),
   });
-  // A judgment failure must never brick the harness: print nothing, exit 0,
-  // and the harness's own permission flow stays in charge.
   try {
     await client.connect(transport);
     const decision = await judge((args) => client.callTool(args, undefined, { timeout: options.timeoutMs, signal: AbortSignal.timeout(options.timeoutMs) }), payload, { ...options, policy });
@@ -254,8 +235,6 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  // Usage and configuration errors stay loud on exit 1; harnesses treat a
-  // non-zero exit as a non-blocking hook error, never as an allow.
   main().catch((error) => {
     process.stderr.write(`hook-gate: ${error.message}\n`);
     process.exitCode = 1;

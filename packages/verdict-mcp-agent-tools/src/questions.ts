@@ -1,6 +1,3 @@
-// Question builders for the Jev wire protocol. Each returns the plain object
-// the endpoint expects: { type, instructions, criteria }.
-
 export interface JevQuestion {
   type: "noul" | "choice" | "score";
   instructions: unknown;

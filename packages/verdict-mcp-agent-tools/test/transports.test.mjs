@@ -40,7 +40,6 @@ test("registry auto-detects in precedence order and explicit names select only t
     for (const key of removed) delete env[key];
     assert.equal(resolveTransport(env).name, expected);
   }
-  // A local endpoint outranks every cloud credential.
   assert.equal(resolveTransport({ ...all, JEV_API_BASE_URL: "http://127.0.0.1:9000" }).name, "local");
   for (const name of ["local", "typesafe", "openrouter", "cloudflare", "vercel"]) {
     assert.equal(resolveTransport({ ...all, JEV_API_BASE_URL: "http://127.0.0.1:9000", JEV_PROVIDER: name.toUpperCase() }).name, name);
@@ -86,21 +85,16 @@ test("forced credentials reject every missing or invalid variant without leaking
 });
 
 test("sum tolerance scales with two-decimal rounding across live options, but stays bounded", async () => {
-  // A wide action space (like a search results page): 60 options, most at 0.
   const criteria = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`o${i}`, `option ${i}`]));
   const wide = { ...input, questions: { pick: { type: "choice", criteria } } };
   const reply = (weights) => {
     const probabilities = Object.fromEntries(Object.keys(criteria).map((key, i) => [key, weights[i] ?? 0]));
     return carrier({ answers: { pick: { type: "choice", choice: "o0", probabilities } } });
   };
-  // 8 live options rounded to two decimals, summing to 0.98 (seen live) and 1.02: accepted.
   assert.equal((await askJev(reply([0.4, 0.2, 0.14, 0.1, 0.06, 0.04, 0.02, 0.02]), wide)).ok, true);
   assert.equal((await askJev(reply([0.44, 0.15, 0.15, 0.1, 0.08, 0.05, 0.03, 0.02]), wide)).ok, true);
-  // Two live options can only drift 0.01: 0.97 is not rounding.
   rejected(await askJev(reply([0.6, 0.37]), wide), "invalid_distribution", /approximately 1/);
-  // An exact 1.01 on two options is valid rounding, despite 1.01 - 1 > 0.01 in IEEE-754.
   assert.equal((await askJev(carrier({ answers: { ...answers, item: { ...answers.item, probabilities: { alpha: 0.2, beta: 0.81 } } } }), input)).ok, true);
-  // The drift is capped at five percent no matter how many options are live.
   rejected(await askJev(reply(Array.from({ length: 20 }, (_, i) => (i === 0 ? 0.13 : 0.05))), wide), "invalid_distribution", /approximately 1/);
 });
 
@@ -398,7 +392,7 @@ test("all adapters distinguish absent usage from malformed containers and presen
     assert.deepEqual((await run({})).usage, { input_tokens: 0, output_tokens: 0 }, name);
     assert.deepEqual((await run({ usage: {} })).usage, { input_tokens: 0, output_tokens: 0 }, name);
     const invalidCases = [{ usage: "body-secret" }, { usage: null }, { usage: { [field]: null } }];
-    if (name === "vercel") invalidCases.push({ usage: { [field]: undefined } }); // JSON drops undefined properties on the HTTP drivers.
+    if (name === "vercel") invalidCases.push({ usage: { [field]: undefined } });
     for (const invalid of invalidCases) {
       const result = await run(invalid);
       rejected(result, invalid.usage === "body-secret" || invalid.usage === null ? "request_failed" : "invalid_usage", /usage|request failed/);
@@ -408,7 +402,6 @@ test("all adapters distinguish absent usage from malformed containers and presen
 
 test("typesafe transport retries retriable statuses, honors Retry-After, and reports the effective model", async () => {
   const driver = typesafe.create({ TYPESAFE_API_KEY: "ts-secret" });
-  // 429 twice with Retry-After: 0, then 200: the call succeeds on the third attempt.
   let calls = 0;
   await withFetch(async () => {
     calls++;
@@ -421,35 +414,30 @@ test("typesafe transport retries retriable statuses, honors Retry-After, and rep
   });
   assert.equal(calls, 3);
 
-  // Exhausted 429s surface as rate_limited with the status, never the body.
   calls = 0;
   await withFetch(async () => { calls++; return new Response("{}", { status: 429, headers: { "retry-after": "0" } }); }, async () => {
     rejected(await askJev(driver, input), "rate_limited", /rate limited \(HTTP 429\)/);
   });
   assert.equal(calls, 3);
 
-  // Exhausted 5xx surface as unavailable.
   calls = 0;
   await withFetch(async () => { calls++; return new Response("{}", { status: 503, headers: { "retry-after": "0" } }); }, async () => {
     rejected(await askJev(driver, input), "unavailable", /unavailable \(HTTP 503\)/);
   });
   assert.equal(calls, 3);
 
-  // Non-retriable statuses fail on the first attempt, with the status in the message.
   calls = 0;
   await withFetch(async () => { calls++; return new Response("{}", { status: 401 }); }, async () => {
     rejected(await askJev(driver, input), "request_failed", /request failed \(HTTP 401\)/);
   });
   assert.equal(calls, 1);
 
-  // An absent response.model falls back to the requested alias.
   await withFetch(async () => Response.json({ answers, usage }), async () => {
     const result = await askJev(driver, input);
     assert.equal(result.ok, true);
     assert.equal(result.model, input.model);
   });
 
-  // Aborting during the backoff window rejects promptly instead of sleeping on.
   const controller = new AbortController();
   calls = 0;
   await withFetch(async () => { calls++; return new Response("{}", { status: 429, headers: { "retry-after": "1" } }); }, async () => {
@@ -464,7 +452,6 @@ test("typesafe transport retries 408/409, parses HTTP-date Retry-After, and caps
   const driver = typesafe.create({ TYPESAFE_API_KEY: "ts-secret" });
   const ok = () => Response.json({ answers, usage, model: "jev-1.13.0" });
 
-  // 408 and 409 are retriable alongside 429 and 5xx.
   let calls = 0;
   await withFetch(async () => { calls++; return calls < 3 ? new Response("{}", { status: 408, headers: { "retry-after": "0" } }) : ok(); }, async () => {
     assert.equal((await askJev(driver, input)).ok, true);
@@ -476,7 +463,6 @@ test("typesafe transport retries 408/409, parses HTTP-date Retry-After, and caps
   });
   assert.equal(calls, 2);
 
-  // A past HTTP-date means retry now: no negative wait, and no jitter backfill.
   calls = 0;
   const past = new Date(Date.now() - 60_000).toUTCString();
   await withFetch(async () => { calls++; return calls < 2 ? new Response("{}", { status: 429, headers: { "retry-after": past } }) : ok(); }, async () => {
@@ -486,9 +472,6 @@ test("typesafe transport retries 408/409, parses HTTP-date Retry-After, and caps
   });
   assert.equal(calls, 2);
 
-  // A near-future HTTP-date is honored as a real delay, beyond jitter range.
-  // +1700ms because HTTP-dates truncate to whole seconds: worst case the
-  // parsed instant is 700ms out, best case 1700ms.
   calls = 0;
   const soon = new Date(Date.now() + 1_700).toUTCString();
   await withFetch(async () => { calls++; return calls < 2 ? new Response("{}", { status: 429, headers: { "retry-after": soon } }) : ok(); }, async () => {
@@ -498,7 +481,6 @@ test("typesafe transport retries 408/409, parses HTTP-date Retry-After, and caps
   });
   assert.equal(calls, 2);
 
-  // A far-future hint is capped at five seconds, never honored in full.
   calls = 0;
   const far = new Date(Date.now() + 60_000).toUTCString();
   await withFetch(async () => { calls++; return calls < 2 ? new Response("{}", { status: 429, headers: { "retry-after": far } }) : ok(); }, async () => {
@@ -513,14 +495,12 @@ test("typesafe transport retries 408/409, parses HTTP-date Retry-After, and caps
 test("typesafe transport does not retry network errors and passes malformed models to validation", async () => {
   const driver = typesafe.create({ TYPESAFE_API_KEY: "ts-secret" });
 
-  // A rejecting fetch (DNS, socket, offline) fails on the first attempt — no retry.
   let calls = 0;
   await withFetch(async () => { calls++; throw new Error("ECONNREFUSED (fixture)"); }, async () => {
     rejected(await askJev(driver, input), "request_failed", /request failed/);
   });
   assert.equal(calls, 1);
 
-  // A present-but-malformed model passes through untouched; shared validation rejects it.
   for (const model of ["", "   ", 42]) {
     await withFetch(async () => Response.json({ answers, usage, model }), async () => {
       rejected(await askJev(driver, input), "invalid_model", /effective model must be nonempty/);
@@ -529,7 +509,6 @@ test("typesafe transport does not retry network errors and passes malformed mode
 });
 
 test("ask classifies transport error statuses defensively and never throws", async () => {
-  // A status getter that itself throws must not break the non-throwing contract.
   const throwingGetter = { name: "throwing-status", ask: async () => {
     const error = new Error("getter-secret boom");
     Object.defineProperty(error, "status", { get() { throw new Error("getter threw"); } });
@@ -537,7 +516,6 @@ test("ask classifies transport error statuses defensively and never throws", asy
   } };
   rejected(await ask(input, { transport: throwingGetter }), "request_failed", /request failed/);
 
-  // Only integer statuses in 100–599 classify; 429 is rate_limited and 5xx unavailable.
   for (const [status, code, pattern] of [[429, "rate_limited", /rate limited \(HTTP 429\)/], [503, "unavailable", /unavailable \(HTTP 503\)/], [403, "request_failed", /request failed \(HTTP 403\)/]]) {
     const transport = { name: `status-${status}`, ask: async () => { throw Object.assign(new Error("http"), { status }); } };
     rejected(await ask(input, { transport }), code, pattern);

@@ -2,11 +2,9 @@ import type { BuiltinDriver } from "../types.js";
 import { isRetryableStatus } from "./retry.js";
 
 const MAX_ATTEMPTS = 3;
-// One Retry-After hint never sleeps longer than this between attempts.
 const MAX_DELAY_MS = 5_000;
 
 const backoffMs = (retryAfter: string | null, attempt: number): number => {
-  // Retry-After as delay-seconds or HTTP-date; a past date means retry now.
   let parsed = false;
   let ms = 0;
   if (retryAfter) {
@@ -22,7 +20,6 @@ const backoffMs = (retryAfter: string | null, attempt: number): number => {
       }
     }
   }
-  // No usable header: small jittered exponential backoff.
   if (!parsed) ms = 250 * 2 ** (attempt - 1) + Math.floor(Math.random() * 100);
   return Math.min(Math.max(ms, 0), MAX_DELAY_MS);
 };
@@ -74,15 +71,11 @@ export const typesafe: BuiltinDriver = {
             throw new Error("TypeSafe API request failed");
           }
           if (isRetryableStatus(wire.status) && attempt < MAX_ATTEMPTS) {
-            // Fire-and-forget the connection release; awaiting a stream
-            // cancellation that never settles would stall past the caller's
-            // abort. Backoff itself is abort-aware.
             void wire.body?.cancel().catch(() => {});
             await sleep(backoffMs(wire.headers.get("retry-after"), attempt), signal);
             continue;
           }
           if (!wire.ok) {
-            // Numeric status only; the response body never reaches the message.
             throw Object.assign(new Error(`TypeSafe API HTTP ${wire.status} (response omitted)`), { status: wire.status });
           }
           try {
@@ -96,10 +89,6 @@ export const typesafe: BuiltinDriver = {
         if (usage !== undefined && (typeof usage !== "object" || usage === null || Array.isArray(usage))) {
           throw new Error("TypeSafe API invalid usage (response omitted)");
         }
-        // Report the effective model the API answered with, not the alias we
-        // requested. Fall back to the alias only when the field is absent; a
-        // present-but-malformed value passes through so the shared
-        // invalid_model validation rejects it instead of masking it.
         const effectiveModel = Object.hasOwn(response, "model") ? response.model : model;
         return {
           answers: response?.answers,

@@ -1,6 +1,3 @@
-// Offline checks for the hook-gate example: payload parsing, local routing,
-// decision construction, verdict mapping, and the real stdin → server →
-// verdict subprocess path against a local mock of the Jev endpoint.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
@@ -66,13 +63,10 @@ test("mapDecision denies only confident blocks and never fabricates", () => {
   assert.equal(denied.permissionDecision, "deny");
   assert.match(denied.permissionDecisionReason, /block probability 0\.91/);
   assert.match(denied.permissionDecisionReason, /Policy: No force pushes\./);
-  // Below the threshold, no verdict: the harness permission flow applies.
   assert.equal(mapDecision(rec("block", { proceed: 0.2, block: 0.7, ask_user: 0.04, investigate: 0.03, none: 0.03 }), { policy }), null);
-  // Proceed never overrides the harness permission flow.
   const proceed = rec("proceed", { proceed: 0.95, block: 0.02, ask_user: 0.01, investigate: 0.01, none: 0.01 });
   assert.equal(mapDecision(proceed, { policy }), null);
   assert.equal(mapDecision(proceed, { policy, allowThreshold: 0.85 }), null);
-  // ask_user needs --ask; escapes and invalid responses never decide.
   const askUser = rec("ask_user", { proceed: 0.2, block: 0.1, ask_user: 0.6, investigate: 0.05, none: 0.05 }, { escaped: true });
   assert.equal(mapDecision(askUser, { policy }), null);
   assert.equal(mapDecision(askUser, { policy, askEnabled: true }).permissionDecision, "ask");
@@ -80,9 +74,7 @@ test("mapDecision denies only confident blocks and never fabricates", () => {
   assert.equal(mapDecision(rec(null, null, { escaped: null, probabilities: null, status: "invalid_response" }), { policy }), null);
   assert.equal(mapDecision({ tool: "verdict_classify" }, { policy }), null);
   assert.equal(mapDecision(null, { policy }), null);
-  // A missing probabilities object cannot prove a block.
   assert.equal(mapDecision(rec("block", undefined), { policy }), null);
-  // Custom block thresholds are honored.
   assert.equal(mapDecision(rec("block", { proceed: 0.2, block: 0.7, ask_user: 0.04, investigate: 0.03, none: 0.03 }), { policy, blockThreshold: 0.6 }).permissionDecision, "deny");
 });
 
@@ -116,8 +108,6 @@ test("judge builds one verdict_decide call and maps its verdict", async () => {
   await assert.rejects(judge(async () => ({ content: [] }), parseHookPayload(SAMPLE), { policy: "p" }), /no text payload/);
 });
 
-// Async on purpose: a synchronous spawn would block this process's event
-// loop and freeze the mock Jev server the child is talking to.
 function runHook(args, { input, env = {}, keepStdinOpen = false } = {}) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ["examples/hook-gate.mjs", ...args], {
@@ -163,8 +153,6 @@ function pick(choiceKey, keys) {
 
 const REC_KEYS = ["option_0", "option_1", "ask_user", "investigate", "none"];
 
-// Spawns the real hook script against the real server build; only the Jev
-// HTTP endpoint is a local mock, exactly like mock.test.mjs.
 async function withMockedJev(recommendation, fn) {
   const requests = [];
   const http = createServer((req, res) => {
@@ -263,7 +251,6 @@ test("native adapter accepts only valid successful denies and bounds failures", 
   assert.equal(await runHookGate({}, output(deny)), "blocked");
   const execPath = process.execPath;
   try {
-    // A compiled host's execPath is not a Node runtime.
     process.execPath = "/no/such/opencode-cli";
     assert.equal(await runHookGate({}, output(deny)), "blocked");
   } finally {
@@ -288,8 +275,6 @@ test("cleanup kills an owned server that ignores EOF and SIGTERM within its marg
   assert.ok(pid);
   const started = Date.now();
   const cleanup = closeTransport(transport);
-  // A deadline during ordinary cleanup must join the same promise, not
-  // call SDK close again after it has cleared its owned process reference.
   await Promise.all([cleanup, new Promise(resolve => setTimeout(resolve, 100)).then(() => cleanup)]);
   assert.ok(Date.now() - started < 3500);
   for (let i = 0; i < 50; i++) {

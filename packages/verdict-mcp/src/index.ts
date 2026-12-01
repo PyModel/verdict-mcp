@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// verdict-mcp CLI: boots the MCP server over stdio (default) or stateless HTTP.
-//
-// This entry is the `verdict-mcp` bin; running it starts a transport. It is NOT
-// the package's import entry: `exports` maps the root import to
-// dist/server.js, which exposes `createServer()` without booting anything,
-// so importing the package from another process never opens stdio or a
-// listener.
 import { createRequire } from "node:module";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { createServer, MODEL } from "./server.js";
