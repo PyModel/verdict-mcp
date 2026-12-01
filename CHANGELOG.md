@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0](https://github.com/PyModel/verdict-mcp/compare/v0.2.0...v0.3.0) (2026-12-01)
+
+
+### Features
+
+* let tools judge images from local files or data URLs ([d75d2fb](https://github.com/PyModel/verdict-mcp/commit/d75d2fb9a2e63ef7a7607fa3f34f77a54970f651))
+* **server:** send tool-use instructions and restyle the skill ([84bce25](https://github.com/PyModel/verdict-mcp/commit/84bce2588cc3f2e1c2db45fd6197b22632397b0f))
+* share one answer check and accept each model's answer shape ([cd94f31](https://github.com/PyModel/verdict-mcp/commit/cd94f318ccec53b068c3ec628291bf5be968d810))
+
+
+### Bug Fixes
+
+* keep inferred scores in range and retry oversize error bodies ([cd94f31](https://github.com/PyModel/verdict-mcp/commit/cd94f318ccec53b068c3ec628291bf5be968d810))
+
 ## [0.2.0] - 2026-11-30
 
 ### Fixed
