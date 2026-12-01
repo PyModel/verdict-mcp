@@ -61,7 +61,7 @@ jobs:
 
   publish:
     needs: release-please
-    if: needs.release-please.outputs.server == 'true' || needs.release-please.outputs.tools == 'true'
+    if: ${{ !cancelled() && (needs.release-please.outputs.server == 'true' || needs.release-please.outputs.tools == 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: npm
@@ -76,13 +76,14 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - name: Use an npm that supports trusted publishing
-        run: npm install --global npm@11.6.2
+      - name: Use an npm that supports staged publishing
+        run: npm install --global npm@11.21.3
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - name: Publish each released package that npm does not have yet
+      - name: Stage each released package that npm does not have yet
         run: |
+          staged=""
           for workspace in packages/verdict-mcp-agent-tools packages/verdict-mcp; do
             name=$(node -p "require('./$workspace/package.json').name")
             version=$(node -p "require('./$workspace/package.json').version")
@@ -90,6 +91,22 @@ jobs:
               echo "$name@$version is already on npm"
               continue
             fi
-            npm publish --workspace "$workspace" --access public --provenance
-            echo "Published $name@$version"
+            npm stage publish --workspace "$workspace" --access public --provenance
+            echo "Staged $name@$version"
+            staged="$staged $name@$version"
           done
+          {
+            echo "## npm"
+            if [[ -z "$staged" ]]; then
+              echo "Nothing to stage: npm already has every released version."
+            else
+              echo "Staged for approval:$staged"
+              echo
+              echo "Nothing is live until a maintainer approves with 2FA, transport library first:"
+              echo
+              echo "    npm stage list @pymodel/verdict-mcp-agent-tools"
+              echo "    npm stage approve <stage-id>"
+              echo "    npm stage list @pymodel/verdict-mcp"
+              echo "    npm stage approve <stage-id>"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
