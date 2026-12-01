@@ -1,0 +1,29 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "4e0a41ac2bb3b281bae0a7d7a9be218521f1bcb9",
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "package-name": "@pymodel/verdict-mcp",
+      "component": "verdict-mcp",
+      "include-component-in-tag": false,
+      "versioning": "always-bump-minor",
+      "changelog-path": "CHANGELOG.md",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "packages/verdict-mcp/package.json",
+          "jsonpath": "$.version"
+        }
+      ]
+    },
+    "packages/verdict-mcp-agent-tools": {
+      "release-type": "node",
+      "package-name": "@pymodel/verdict-mcp-agent-tools",
+      "component": "agent-tools",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "bump-minor-pre-major": true
+    }
+  }
+}

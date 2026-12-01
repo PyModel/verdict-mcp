@@ -1,67 +1,68 @@
 # Releasing
 
-Verdict-mcp publishes two packages from one workspace:
-
-| Package | Current version |
-| --- | --- |
-| `@pymodel/verdict-mcp-agent-tools` | 0.1.0 |
-| `@pymodel/verdict-mcp` | 0.2.0 |
+Verdict-mcp publishes two packages from one workspace, `@pymodel/verdict-mcp` and
+`@pymodel/verdict-mcp-agent-tools`. Their released versions are in
+`.release-please-manifest.json`.
 
 The unscoped npm name `verdict-mcp` belongs to an unrelated project, so everything is
 published under the `@pymodel` scope.
 
-## Prerequisites
 
-- An npm account with publish access to the **`@pymodel`** organization.
-- `npm login`, then verify: `npm org ls pymodel`.
-- Two-factor authentication enabled on the publishing account.
-- A clean working tree and a green CI run on `main`.
+## How a release happens
 
-Publishing is the only step here that changes a public registry. It needs an explicit go
-from a maintainer.
+The release bot ([release-please](https://github.com/googleapis/release-please)) runs on every
+push to `main`:
+
+1. It reads the Conventional Commit titles merged since the last release. Pull requests are
+   squash-merged, so each pull request title becomes one commit; CI rejects a title that is
+   not a Conventional Commit.
+2. It opens or updates one release pull request, `chore: release main`, that bumps the versions
+   and adds the changelog entries. `.github/workflows/release.yml` then runs
+   `scripts/sync-workspace-versions.mjs` on that branch: it copies the server version into
+   `packages/verdict-mcp/package.json`, sets the server's `@pymodel/verdict-mcp-agent-tools`
+   range to the new transport version, and refreshes `package-lock.json`.
+3. Merging the release pull request tags the release, creates the GitHub release, and publishes
+   each new package version to npm with provenance. The transport library is published first,
+   so the server's caret range resolves. A version npm already has is skipped, so a rerun is safe.
+
+Merging the release pull request is the publish step: it changes a public registry, so it needs
+an explicit go from a maintainer.
 
 ## Versioning
 
-The public server line starts at `0.1.0` and advances one minor version per release:
+| Package | Tag | Bump |
+| --- | --- | --- |
+| `@pymodel/verdict-mcp` | `vX.Y.Z` | one minor version per release: `0.1.0 → 0.2.0 → 0.3.0` |
+| `@pymodel/verdict-mcp-agent-tools` | `agent-tools-vX.Y.Z` | `feat` bumps the minor version, `fix` the patch |
 
-```text
-0.1.0 → 0.2.0 → 0.3.0 → ...
-```
+The server is released whenever anything in the repository changes; the transport library only
+when a file under `packages/verdict-mcp-agent-tools` changes. Versions and the transport range
+are kept in step by CI: the `Workspace versions agree` step fails if
+`scripts/sync-workspace-versions.mjs` would change a file.
 
-Tags use the same version (`v0.1.0`, `v0.2.0`, `v0.3.0`).
+## One-time setup
 
-The transport library keeps its own version. Publish it first when it changes, so the
-server's caret dependency resolves.
+- npm trusted publishing: on npmjs.com, for both `@pymodel/verdict-mcp` and
+  `@pymodel/verdict-mcp-agent-tools`, add a trusted publisher for the GitHub repository
+  `PyModel/verdict-mcp`, workflow `release.yml`, environment `npm`. No npm token is stored in
+  the repository.
+- GitHub: Settings → Actions → General → Workflow permissions must allow GitHub Actions to
+  create pull requests, so the bot can open the release pull request.
 
-Update `packages/verdict-mcp/package.json`, the root `package.json`, and the root
-`package-lock.json` (an `npm install` refreshes the lock), then update
-[CHANGELOG.md](CHANGELOG.md).
+## Manual publish
 
-## Preflight
+Only if the release workflow cannot run. From a clean, green `main` with the release commit:
 
 ```bash
 npm ci
 npm run typecheck
 npm test
 npm run pack:check
-```
-
-`pack:check` runs the build and prints both tarball contents. Confirm `dist/`, `README.md`,
-`LICENSE`, and `skills/` are present, and that no tests, sources, or secrets are included.
-
-## Publish
-
-```bash
-# Transport library first.
 npm publish -w @pymodel/verdict-mcp-agent-tools --access public
-
-# Then the server.
 npm publish -w @pymodel/verdict-mcp --access public
 ```
 
-Add `--otp <code>` if npm prompts for a one-time password. From a supported CI provider you
-can add `--provenance` to attach a signed build attestation; local publishes do not have
-provenance.
+Add `--otp <code>` if npm prompts for a one-time password. Local publishes have no provenance.
 
 Verify:
 
@@ -71,25 +72,9 @@ npm view @pymodel/verdict-mcp-agent-tools version
 npx -y @pymodel/verdict-mcp --version
 ```
 
-## Tag and release
-
-Tag the commit that contains the version bump, after the publish succeeds:
-
-```bash
-VERSION=X.Y.Z
-git tag -s "v$VERSION" -m "v$VERSION"
-git push origin "v$VERSION"
-gh release create "v$VERSION" --generate-notes --title "v$VERSION"
-```
-
-Use the server version for the repository tag. If only `agent-tools` changed, tag
-`agent-tools-vX.Y.Z` instead and say so in the release notes.
-
 > [!WARNING]
-> Moving a tag that has already been pushed rewrites what that version means. Clones that
-> fetched the old tag must run `git fetch --tags --force origin` and
-> `git reset --hard origin/main` (or re-clone); a normal `git fetch` refuses with
-> `would clobber existing tag`. Prefer a new tag for future releases.
+> Moving a tag that has already been pushed rewrites what that version means, and the `v*` tag
+> ruleset refuses it. Publish a new version instead.
 
 ## Rollback
 
