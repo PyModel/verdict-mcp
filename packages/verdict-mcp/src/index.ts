@@ -44,9 +44,9 @@ if (argv.includes("--version") || argv.includes("-v")) {
   console.log(HELP);
 } else if (argv.includes("--http") || process.env.VERDICT_MCP_TRANSPORT === "http") {
   const { serveHttp } = await import("./http.js");
-  const { url } = await serveHttp(createServer);
+  const { url } = await serveHttp(() => createServer());
   console.error(`[verdict-mcp] ready — model ${MODEL}, stateless HTTP at ${url}`);
 } else {
-  serveStdio(createServer);
+  serveStdio(() => createServer({ readImageFiles: true }));
   console.error(`[verdict-mcp] ready — model ${MODEL}`);
 }

@@ -8,6 +8,8 @@ import { isRetryableStatus } from "./retry.js";
 const BASE_RETRY_DELAY_MS = 500;
 const MAX_RETRY_DELAY_MS = 4_000;
 const MAX_RESPONSE_BYTES = 1_000_000;
+export const IMAGES_UNSUPPORTED =
+  "The Jev endpoint has no image support. Start Verdict with the vision projector (mmproj) installed, or send text only.";
 
 const positiveInt = (value: string | undefined, fallback: number): number => {
   const parsed = Number(value);
@@ -180,7 +182,8 @@ export const local: BuiltinDriver = {
     const maxAttempts = Math.min(6, Math.max(1, positiveInt(env.VERDICT_MCP_MAX_ATTEMPTS, 3)));
     return {
       name: "local",
-      async ask({ state, questions, model, signal }) {
+      supportsImages: true,
+      async ask({ state, questions, model, signal, images }) {
         const headers: Record<string, string> = { "Content-Type": "application/json" };
         if (key) headers.Authorization = `Bearer ${key}`;
         const deadline = deadlineSignal(signal, timeoutMs);
@@ -188,9 +191,12 @@ export const local: BuiltinDriver = {
           const response = await fetchWithResilience(url, {
             method: "POST",
             headers,
-            body: JSON.stringify({ model, state, questions }),
+            body: JSON.stringify(images?.length ? { model, state, questions, images } : { model, state, questions }),
           }, deadline, timeoutMs, maxAttempts);
           const bodyText = await readBodyBounded(response, deadline, timeoutMs);
+          if (response.status === 501 && images?.length) {
+            throw Object.assign(new Error(IMAGES_UNSUPPORTED), { status: 501, code: "images_unsupported" });
+          }
           if (!response.ok) {
             throw Object.assign(new Error(`Jev endpoint ${response.status}`), { status: response.status });
           }

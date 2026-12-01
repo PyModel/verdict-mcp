@@ -1,4 +1,4 @@
-import { local } from "./transports/local.js";
+import { IMAGES_UNSUPPORTED, local } from "./transports/local.js";
 import { typesafe } from "./transports/typesafe.js";
 import { openrouter } from "./transports/openrouter.js";
 import { cloudflare } from "./transports/cloudflare.js";
@@ -94,6 +94,12 @@ function distribution(value: unknown, keys: string[]): { ok: true; probabilities
   return { ok: true, probabilities: Object.fromEntries(entries) };
 }
 
+export function imageSupportError(transport: JevTransport, images: readonly string[] | undefined): string | null {
+  if (!images?.length || transport.supportsImages === true) return null;
+  const name = typeof transport.name === "string" && providerNames.has(transport.name) ? transport.name : "unknown";
+  return `Jev provider ${name} does not accept images; images are sent only to a local Verdict endpoint (JEV_PROVIDER=local).`;
+}
+
 export async function ask(input: JevTransportInput, config: AskConfig = {}): Promise<AskResult> {
   let transport: JevTransport;
   try {
@@ -108,6 +114,8 @@ export async function ask(input: JevTransportInput, config: AskConfig = {}): Pro
   // Injected transport names are untrusted and never included in error text.
   const provider = typeof transport.name === "string" && (providerNames.has(transport.name) )
     ? transport.name : "unknown";
+  const imageError = imageSupportError(transport, input.images);
+  if (imageError) return { ok: false, code: "images_unsupported", message: imageError };
   let reply: JevTransportReply;
   try {
     reply = await transport.ask(input);
@@ -123,6 +131,7 @@ export async function ask(input: JevTransportInput, config: AskConfig = {}): Pro
       status = undefined;
     }
     const httpStatus = typeof status === "number" && Number.isInteger(status) && status >= 100 && status < 600 ? status : undefined;
+    if (httpStatus === 501 && input.images?.length) return { ok: false, code: "images_unsupported", message: IMAGES_UNSUPPORTED };
     if (httpStatus === 429) return { ok: false, code: "rate_limited", message: `Jev provider ${provider}: rate limited (HTTP 429)` };
     if (httpStatus !== undefined && httpStatus >= 500) return { ok: false, code: "unavailable", message: `Jev provider ${provider}: unavailable (HTTP ${httpStatus})` };
     if (httpStatus !== undefined) return { ok: false, code: "request_failed", message: `Jev provider ${provider}: request failed (HTTP ${httpStatus})` };

@@ -6,6 +6,7 @@ export interface JevTransportInput {
   questions: Record<string, unknown>;
   model: string;
   signal: AbortSignal;
+  images?: readonly string[];
 }
 
 export interface JevTransportReply {
@@ -16,6 +17,7 @@ export interface JevTransportReply {
 
 export interface JevTransport {
   readonly name: string;
+  readonly supportsImages?: boolean;
   ask(input: JevTransportInput): Promise<JevTransportReply>;
 }
 
@@ -46,7 +48,8 @@ export type RejectionCode =
   | "invalid_noul"
   | "invalid_confidence"
   | "invalid_usage"
-  | "invalid_model";
+  | "invalid_model"
+  | "images_unsupported";
 
 export type AskResult =
   | { ok: true; answer: Record<string, JevAnswer>; usage: JevTransportReply["usage"]; model: string; provider: string }

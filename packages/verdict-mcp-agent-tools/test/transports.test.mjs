@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ask, openrouterJevModel, resolveTransport } from "../dist/index.js";
+import { ask, imageSupportError, openrouterJevModel, resolveTransport } from "../dist/index.js";
+import { isRetryableStatus } from "../dist/transports/retry.js";
 import { typesafe } from "../dist/transports/typesafe.js";
 import { openrouter } from "../dist/transports/openrouter.js";
 import { cloudflare } from "../dist/transports/cloudflare.js";
@@ -545,4 +546,25 @@ test("ask classifies transport error statuses defensively and never throws", asy
     const transport = { name: `status-${String(status)}`, ask: async () => { throw Object.assign(new Error("http"), { status }); } };
     rejected(await ask(input, { transport }), "request_failed", /request failed/);
   }
+});
+
+test("images go only to transports that accept them", async () => {
+  const sent = [];
+  const textOnly = { name: "typesafe", ask: async (input) => { sent.push(input); return { answers: {}, usage: { input_tokens: 0, output_tokens: 0 }, model: "m" }; } };
+  const input = { state: "s", questions: {}, model: "m", signal: new AbortController().signal, images: ["data:image/png;base64,AA=="] };
+  const result = await ask(input, { transport: textOnly });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "images_unsupported");
+  assert.equal(sent.length, 0);
+  assert.equal(imageSupportError(textOnly, []), null);
+  assert.equal(imageSupportError({ ...textOnly, supportsImages: true }, input.images), null);
+});
+
+test("a 501 answer to an image request is images_unsupported, and 501 is never retried", async () => {
+  const failing = { name: "local", supportsImages: true, ask: async () => { throw Object.assign(new Error("Jev endpoint 501"), { status: 501 }); } };
+  const input = { state: "s", questions: {}, model: "m", signal: new AbortController().signal, images: ["data:image/png;base64,AA=="] };
+  const result = await ask(input, { transport: failing });
+  assert.equal(result.code, "images_unsupported");
+  assert.equal(isRetryableStatus(501), false);
+  assert.equal(isRetryableStatus(503), true);
 });

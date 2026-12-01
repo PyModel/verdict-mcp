@@ -77,6 +77,16 @@ The server speaks MCP over stdio by default and exposes tools named `verdict_*`.
 | `verdict_review` | Is this patch actually done, per the request? |
 | `verdict_gate` | Does the patch pass review *and* do the completion claims verify? |
 
+### Images
+
+`verdict_screen`, `verdict_verify`, `verdict_noul`, `verdict_classify`, `verdict_decide` and
+`verdict_gate` take an optional `images` list: up to 8 PNG, JPEG or WebP images, 5 MiB each and
+20 MiB in all, that every question in the call looks at. Over stdio an entry can be an absolute
+file path, which verdict-mcp reads and checks itself, so an agent can screen a screenshot before
+it views it. Over HTTP only base64 data URLs are accepted, so a remote caller cannot make the
+server read files. Images go only to a local Verdict server started with the vision projector;
+the hosted providers refuse them, and a server without image support fails the call at once.
+
 Full arguments, output shapes, limits, and failure modes:
 [tool reference](https://github.com/PyModel/verdict-mcp/blob/main/packages/verdict-mcp/skills/verdict/reference/tools.md).
 
@@ -89,7 +99,7 @@ Full arguments, output shapes, limits, and failure modes:
 | `JEV_PROVIDER` | Force a provider: `local`, `typesafe`, `openrouter`, `cloudflare`, or `vercel` |
 | `VERDICT_MCP_MODEL` | Model slug for providers that route by model; default `jev-latest`. The Verdict app ignores it. |
 | `VERDICT_MCP_REQUEST_TIMEOUT_MS` | Whole-request deadline; default `60000` |
-| `VERDICT_MCP_MAX_ATTEMPTS` | Attempts for 408, 409, 429, and 5xx; default `3` |
+| `VERDICT_MCP_MAX_ATTEMPTS` | Attempts for 408, 409, 429, and 5xx other than 501; default `3` |
 | `VERDICT_MCP_TRANSPORT` | Set to `http` to start the HTTP transport instead of stdio |
 
 ## HTTP mode
