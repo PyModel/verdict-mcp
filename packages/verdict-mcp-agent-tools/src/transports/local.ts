@@ -148,10 +148,18 @@ async function fetchWithResilience(
       }
       throw error;
     }
-    const bodyText = await readBodyBounded(response, deadline, timeoutMs);
+    const retryable = isRetryableStatus(response.status) && attempt < maxAttempts;
+    let bodyText: string;
+    try {
+      bodyText = await readBodyBounded(response, deadline, timeoutMs);
+    } catch (error) {
+      if (!retryable || deadline.signal.aborted) throw error;
+      await backoffDelay(attempt, deadline, timeoutMs);
+      continue;
+    }
     const deterministic = inputTooLargeError(parsed(bodyText));
     if (deterministic) throw Object.assign(deterministic, { status: response.status });
-    if (isRetryableStatus(response.status) && attempt < maxAttempts) {
+    if (retryable) {
       await backoffDelay(attempt, deadline, timeoutMs);
       continue;
     }

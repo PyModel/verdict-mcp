@@ -139,7 +139,7 @@ export function checkScore(answer: unknown, levels: readonly string[], options: 
   if (!distribution.ok) return distribution;
   const probabilities = distribution.probabilities;
   const mean = levels.reduce((sum, level) => sum + Number(level) * probabilities[level], 0);
-  if (given === null) return { ok: true, score: mean, probabilities, confidence: confidence.confidence };
+  if (given === null) return { ok: true, score: Math.min(high, Math.max(low, mean)), probabilities, confidence: confidence.confidence };
   const agrees = Math.abs(mean - given) <= SCORE_MEAN_TOLERANCE || given === medianLevel(levels, probabilities);
   if (!agrees) return reject("invalid_choice", "score does not match its distribution");
   return { ok: true, score: given, probabilities, confidence: confidence.confidence };
