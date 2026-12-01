@@ -297,3 +297,13 @@ test("runRegex terminates its worker when the signal aborts mid-run", async () =
   assert.equal(result.error, "request aborted");
   assert.deepEqual(result.candidates, []);
 });
+
+test("requestClientName reads the 2026-07-28 per-request clientInfo envelope", async () => {
+  const { requestClientName } = await import("../dist/server.js");
+  const ctx = (envelope) => ({ mcpReq: { envelope } });
+  assert.equal(requestClientName(ctx({ "io.modelcontextprotocol/clientInfo": { name: "claude-code", version: "2.1.333" } })), "claude-code");
+  assert.equal(requestClientName(ctx({ "io.modelcontextprotocol/clientInfo": { name: 7 } })), undefined);
+  assert.equal(requestClientName(ctx(undefined)), undefined);
+  assert.equal(requestClientName({}), undefined);
+  assert.equal(requestClientName(null), undefined);
+});

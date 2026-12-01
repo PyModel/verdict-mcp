@@ -94,3 +94,28 @@ test("local transport is selected by ask and returns a validated answer", async 
     assert.deepEqual(result.answer, answer);
   });
 });
+
+test("local transport names the calling agent in X-Verdict-Client", async () => {
+  await withEndpoint((request, res) => reply(res, { answers: answer, usage: { input_tokens: 1, output_tokens: 1 } }), async (url, requests) => {
+    const signal = new AbortController().signal;
+    const transport = resolveTransport({ JEV_API_BASE_URL: url });
+    await transport.ask({ state: null, questions, model: "jev-latest", signal, client: "claude-code" });
+    await transport.ask({ state: null, questions, model: "jev-latest", signal });
+    await transport.ask({ state: null, questions, model: "jev-latest", signal, client: "  \u0000\r\n  " });
+    await transport.ask({ state: null, questions, model: "jev-latest", signal, client: "bad\r\nX-Injected: 1 " + "x".repeat(100) });
+    assert.equal(requests[0].headers["x-verdict-client"], "claude-code");
+    assert.equal(requests[1].headers["x-verdict-client"], undefined);
+    assert.equal(requests[2].headers["x-verdict-client"], undefined);
+    assert.equal(requests[3].headers["x-injected"], undefined);
+    assert.ok(requests[3].headers["x-verdict-client"].startsWith("badX-Injected: 1 x"));
+    assert.equal(requests[3].headers["x-verdict-client"].length, 64);
+  });
+});
+
+test("VERDICT_MCP_CLIENT overrides the agent name the MCP client reports", async () => {
+  await withEndpoint((request, res) => reply(res, { answers: answer, usage: { input_tokens: 1, output_tokens: 1 } }), async (url, requests) => {
+    const transport = resolveTransport({ JEV_API_BASE_URL: url, VERDICT_MCP_CLIENT: "my-agent" });
+    await transport.ask({ state: null, questions, model: "jev-latest", signal: new AbortController().signal, client: "claude-code" });
+    assert.equal(requests[0].headers["x-verdict-client"], "my-agent");
+  });
+});

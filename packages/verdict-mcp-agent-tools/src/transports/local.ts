@@ -5,6 +5,7 @@ import { inputTooLargeMessage, readInputTooLarge } from "../answers.js";
 const BASE_RETRY_DELAY_MS = 500;
 const MAX_RETRY_DELAY_MS = 4_000;
 const MAX_RESPONSE_BYTES = 1_000_000;
+const MAX_CLIENT_CHARS = 64;
 export const IMAGES_UNSUPPORTED =
   "The Jev endpoint has no image support. Start Verdict with the vision projector (mmproj) installed, or send text only.";
 
@@ -12,6 +13,11 @@ const positiveInt = (value: string | undefined, fallback: number): number => {
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 };
+
+function clientName(value: string | undefined): string | undefined {
+  const cleaned = value?.replace(/[^ -~]/g, "").replace(/ +/g, " ").trim().slice(0, MAX_CLIENT_CHARS).trim();
+  return cleaned || undefined;
+}
 
 interface Deadline {
   signal: AbortSignal;
@@ -197,14 +203,17 @@ export const local: BuiltinDriver = {
   create(env) {
     const url = assertEndpoint(env);
     const key = env.JEV_API_KEY;
+    const clientOverride = clientName(env.VERDICT_MCP_CLIENT);
     const timeoutMs = positiveInt(env.VERDICT_MCP_REQUEST_TIMEOUT_MS, 600_000);
     const maxAttempts = Math.min(6, Math.max(1, positiveInt(env.VERDICT_MCP_MAX_ATTEMPTS, 3)));
     return {
       name: "local",
       supportsImages: true,
-      async ask({ state, questions, model, signal, images }) {
+      async ask({ state, questions, model, signal, images, client }) {
         const headers: Record<string, string> = { "Content-Type": "application/json" };
         if (key) headers.Authorization = `Bearer ${key}`;
+        const caller = clientOverride ?? clientName(client);
+        if (caller) headers["X-Verdict-Client"] = caller;
         const deadline = deadlineSignal(signal, timeoutMs);
         try {
           const { response, bodyText } = await fetchWithResilience(url, {
