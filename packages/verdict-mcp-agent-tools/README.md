@@ -27,6 +27,12 @@ npm install @pymodel/verdict-mcp-agent-tools
   `openrouter`, `cloudflare`, or `vercel`.
 - `ask(input, config)`: runs a transport and validates the reply per question before
   returning it. Failures return `{ ok: false, code, message }` instead of throwing.
+- `checkChoice`, `checkNoul`, `checkScore` and their `read*` forms: the answer checks `ask`
+  and the MCP server share. Probabilities must cover exactly the criteria and sum to 1 within
+  rounding, and a choice must be within 0.01 of the maximum. A choice without a `choice` field
+  takes the maximum, a noul without `noul` reads `probabilities.true`, a missing `type` is
+  accepted, and a score may be either the expected level or the median level, which is what
+  some models return.
 - `choice`, `noul`, `score`: builders for the `{ type, instructions, criteria }` question
   shape.
 - Transport types: `JevTransport`, `JevTransportInput`, `JevTransportReply`, `AskResult`,
@@ -55,9 +61,10 @@ const reply = await transport.ask({
 ```
 
 `JEV_API_KEY` is optional and is sent as a bearer token when set. The local transport
-bounds the whole request with `VERDICT_MCP_REQUEST_TIMEOUT_MS` (default `60000`), retries
-`408`, `409`, `429`, and `5xx` up to `VERDICT_MCP_MAX_ATTEMPTS` (default `3`), and rejects
-response bodies over 1 MB. The TypeSafe transport retries the same transient statuses; the
+bounds the whole request with `VERDICT_MCP_REQUEST_TIMEOUT_MS` (default `600000`), retries
+`408`, `409`, `429`, and `5xx` other than `501` up to `VERDICT_MCP_MAX_ATTEMPTS` (default `3`), and rejects
+response bodies over 1 MB. An input longer than the server reads per request is not retried: `ask`
+returns `input_too_large` with the input's token count and the server's limit. The TypeSafe transport retries the same transient statuses; the
 other providers do not retry.
 
 ## Development

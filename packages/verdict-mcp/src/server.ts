@@ -1,5 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/server";
-import { choice, noul, score } from "@pymodel/verdict-mcp-agent-tools";
+import { choice, noul, readChoice, readNoul, readScore, score } from "@pymodel/verdict-mcp-agent-tools";
 import { z } from "zod";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createRequire } from "node:module";
@@ -25,8 +25,6 @@ import {
   MAX_REQUIREMENTS,
   MAX_CANDIDATES,
   MAX_CANDIDATE_CHARS,
-  PROBABILITY_SUM_TOLERANCE,
-  SCORE_MEAN_TOLERANCE,
   MAX_GATE_CLAIMS,
   MAX_GATE_EVIDENCE_CHARS,
   MAX_GATE_EVIDENCE_ITEMS,
@@ -1419,57 +1417,17 @@ function validateScoreAnswer(answer: unknown): {
   confidence: number | null;
   probabilities: Record<string, number> | null;
 } | null {
-  const a = answer as { score?: unknown; confidence?: unknown; probabilities?: unknown } | null | undefined;
-  if (!a || typeof a.score !== "number" || !Number.isFinite(a.score) || a.score < 0 || a.score > 2) return null;
-  const confidence =
-    typeof a.confidence === "number" && Number.isFinite(a.confidence) && a.confidence >= 0 && a.confidence <= 1
-      ? a.confidence
-      : null;
-  if (a.probabilities == null) return { score: a.score, confidence, probabilities: null };
-  if (!isRecord(a.probabilities)) return null;
-  const probabilities = a.probabilities as Record<string, number>;
-  const keys = Object.keys(probabilities);
-  const values = Object.values(probabilities);
-  const expected = new Set<string>(SCORE_OPTION_KEYS);
-  if (
-    keys.length !== expected.size ||
-    !keys.every((key) => expected.has(key)) ||
-    !values.every((p) => typeof p === "number" && Number.isFinite(p) && p >= 0 && p <= 1) ||
-    Math.abs(values.reduce((x, y) => x + y, 0) - 1) > PROBABILITY_SUM_TOLERANCE
-  ) {
-    return null;
-  }
-  const mean = SCORE_OPTION_KEYS.reduce((sum, key) => sum + Number(key) * probabilities[key], 0);
-  if (Math.abs(mean - a.score) > SCORE_MEAN_TOLERANCE) return null;
-  return { score: a.score, confidence, probabilities };
+  return readScore(answer, SCORE_OPTION_KEYS);
 }
 
 function validateChoiceAnswer(answer: unknown, expectedKeys: Iterable<string>): {
   choice: string; probabilities: Record<string, number>; confidence: number | null;
 } | null {
-  if (!isRecord(answer) || typeof answer.choice !== "string" || !isRecord(answer.probabilities)) return null;
-  const expected = new Set(expectedKeys);
-  const probabilities = answer.probabilities as Record<string, number>;
-  const keys = Object.keys(probabilities);
-  const values = Object.values(probabilities);
-  if (
-    !expected.has(answer.choice) || keys.length !== expected.size ||
-    !keys.every((key) => expected.has(key)) ||
-    !values.every((p) => typeof p === "number" && Number.isFinite(p) && p >= 0 && p <= 1) ||
-    Math.abs(values.reduce((a, b) => a + b, 0) - 1) > PROBABILITY_SUM_TOLERANCE ||
-    probabilities[answer.choice] < Math.max(...values) - 1e-9
-  ) return null;
-  const confidence =
-    typeof answer.confidence === "number" && Number.isFinite(answer.confidence) && answer.confidence >= 0 && answer.confidence <= 1
-      ? answer.confidence
-      : null;
-  return { choice: answer.choice, probabilities, confidence };
+  return readChoice(answer, expectedKeys);
 }
 
 function validateNoulAnswer(answer: unknown): number | null {
-  const a = answer as { noul?: unknown } | null | undefined;
-  if (!a || typeof a.noul !== "number" || !Number.isFinite(a.noul) || a.noul < 0 || a.noul > 1) return null;
-  return a.noul;
+  return readNoul(answer);
 }
 
 function projectReviewHalf(

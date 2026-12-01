@@ -46,7 +46,8 @@ export type RejectionCode =
   | "invalid_confidence"
   | "invalid_usage"
   | "invalid_model"
-  | "images_unsupported";
+  | "images_unsupported"
+  | "input_too_large";
 
 export type AskResult =
   | { ok: true; answer: Record<string, JevAnswer>; usage: JevTransportReply["usage"]; model: string; provider: string }
