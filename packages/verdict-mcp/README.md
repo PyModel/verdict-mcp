@@ -101,6 +101,7 @@ Full arguments, output shapes, limits, and failure modes:
 | `VERDICT_MCP_REQUEST_TIMEOUT_MS` | Whole-request deadline; default `600000`, since a 27B model can take minutes on a long input |
 | `VERDICT_MCP_MAX_ATTEMPTS` | Attempts for 408, 409, 429, and 5xx other than 501; default `3` |
 | `VERDICT_MCP_CLIENT` | Agent name sent to the local endpoint in `X-Verdict-Client`, so the Verdict app can show which agent made each request; default is the name the MCP client reports (for example `claude-code`) |
+| `VERDICT_MCP_DECISION_MODE` | `isolated` asks the local Verdict server to read each input once for all of a tool's questions: much faster for many questions about a long text, but a few answers shift slightly. `separate`, the server default, answers each question on its own. Unset sends no mode. `usage.mode` in each result shows which mode the server used; a server without isolated mode omits it and answers in separate mode. |
 | `VERDICT_MCP_TRANSPORT` | Set to `http` to start the HTTP transport instead of stdio |
 
 ## HTTP mode
