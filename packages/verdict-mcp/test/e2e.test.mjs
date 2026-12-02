@@ -5,12 +5,13 @@ import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { readChoice } from "@pymodel/verdict-mcp-agent-tools";
+import { callerName } from "./caller.mjs";
 
 const serverPath = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const hasEndpoint = Boolean(process.env.JEV_API_BASE_URL);
 
 async function withClient(fn) {
-  const client = new Client({ name: "verdict-mcp-e2e", version: "0.1.0" });
+  const client = new Client({ name: callerName(), version: "0.1.0" });
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [serverPath],
