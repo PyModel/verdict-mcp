@@ -546,3 +546,15 @@ test("a 501 answer to an image request is images_unsupported, and 501 is never r
   assert.equal(isRetryableStatus(501), false);
   assert.equal(isRetryableStatus(503), true);
 });
+
+test("ask rejects malformed questions before sending anything", async () => {
+  let sent = 0;
+  const transport = { name: "local", ask: async () => { sent += 1; return { answers: {}, usage: { input_tokens: 1, output_tokens: 0 }, model: "m" }; } };
+  const signal = new AbortController().signal;
+  rejected(await askJev(transport, { state: null, questions: [], model: "m", signal }), "invalid_criteria", /questions must be an object/);
+  rejected(await askJev(transport, { state: null, questions: { a: "noul" }, model: "m", signal }), "malformed_answer", /question a: missing answer or wrong type/);
+  rejected(await askJev(transport, { state: null, questions: { a: { type: "choice" } }, model: "m", signal }), "invalid_criteria", /question a: invalid question criteria/);
+  rejected(await askJev(transport, { state: null, questions: { a: { type: "score", criteria: [] } }, model: "m", signal }), "invalid_criteria", /question a: invalid question criteria/);
+  rejected(await askJev(transport, { state: null, questions: { a: { type: "joint", criteria: { x: "X" } } }, model: "m", signal }), "invalid_criteria", /question a: invalid question criteria/);
+  assert.equal(sent, 0);
+});

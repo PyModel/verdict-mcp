@@ -86,6 +86,23 @@ export async function ask(input: JevTransportInput, config: AskConfig = {}): Pro
     ? transport.name : "unknown";
   const imageError = imageSupportError(transport, input.images);
   if (imageError) return { ok: false, code: "images_unsupported", message: imageError };
+  const fail = (id: string, code: RejectionCode, reason: string): AskResult => ({ ok: false, code, message: `Jev provider ${provider} question ${id}: ${reason}` });
+  if (!record(input.questions)) return fail("<response>", "invalid_criteria", "questions must be an object");
+  const ids = Object.keys(input.questions);
+  const optionKeys = new Map<string, string[] | null>();
+  for (const id of ids) {
+    const question = input.questions[id];
+    if (!record(question)) return fail(id, "malformed_answer", "missing answer or wrong type");
+    if (question.type === "noul") {
+      optionKeys.set(id, null);
+      continue;
+    }
+    const keys = question.type === "score" && Array.isArray(question.criteria)
+      ? question.criteria.map((_, index) => String(index))
+      : question.type === "choice" && record(question.criteria) ? Object.keys(question.criteria) : null;
+    if (!keys?.length) return fail(id, "invalid_criteria", "invalid question criteria");
+    optionKeys.set(id, keys);
+  }
   let reply: JevTransportReply;
   try {
     reply = await transport.ask(input);
@@ -110,29 +127,21 @@ export async function ask(input: JevTransportInput, config: AskConfig = {}): Pro
     if (httpStatus !== undefined) return { ok: false, code: "request_failed", message: `Jev provider ${provider}: request failed (HTTP ${httpStatus})` };
     return { ok: false, code: "request_failed", message: `Jev provider ${provider}: request failed` };
   }
-  const fail = (id: string, code: RejectionCode, reason: string): AskResult => ({ ok: false, code, message: `Jev provider ${provider} question ${id}: ${reason}` });
-  if (!record(input.questions)) return fail("<response>", "invalid_criteria", "questions must be an object");
   if (!record(reply) || !record(reply.answers)) return fail("<response>", "malformed_answer", "answers must be an object");
   const answers = reply.answers as Record<string, unknown>;
-  const ids = Object.keys(input.questions);
   for (const id of ids) if (!Object.hasOwn(answers, id)) return fail(id, "answer_id_mismatch", "missing answer");
   if (Object.keys(answers).length !== ids.length) return fail("<response>", "answer_id_mismatch", "unexpected answer ID");
   const validated: [string, JevAnswer][] = [];
   for (const id of ids) {
-    const question = input.questions[id];
     const answer = answers[id];
-    if (!record(question)) return fail(id, "malformed_answer", "missing answer or wrong type");
-    if (question.type === "noul") {
+    const keys = optionKeys.get(id);
+    if (!keys) {
       const reading = checkNoul(answer);
       if (!reading.ok) return fail(id, reading.code, reading.reason);
       validated.push([id, { type: "noul", noul: reading.noul }]);
       continue;
     }
-    const keys = question.type === "score" && Array.isArray(question.criteria)
-      ? question.criteria.map((_, index) => String(index))
-      : question.type === "choice" && record(question.criteria) ? Object.keys(question.criteria) : null;
-    if (!keys?.length) return fail(id, "invalid_criteria", "invalid question criteria");
-    if (question.type === "choice") {
+    if ((input.questions[id] as Record<string, unknown>).type === "choice") {
       const reading = checkChoice(answer, keys);
       if (!reading.ok) return fail(id, reading.code, reading.reason);
       validated.push([id, { type: "choice", choice: reading.choice, probabilities: reading.probabilities, confidence: reading.confidence }]);
