@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { SIDE_ARM } from "../dist/screen-side-arm.js";
-import { SHADOW_QUIET_MS, ShadowRunner, bundleQuestions, screenSideMode, shadowAction, sideScore } from "../dist/screen-side.js";
+import { SHADOW_FIT_SHARE, SHADOW_QUIET_MS, ShadowRunner, bundleQuestions, screenSideMode, shadowAction, sideScore } from "../dist/screen-side.js";
 
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/screen-side-arm.json", import.meta.url), "utf8"));
 const ACTIONS = ["pass", "review", "block", "skip"];
@@ -222,6 +222,48 @@ test("the runner's default quiet window is the pre-registered 3 s", { timeout: 5
   clock = 3_000;
   await runner.idle();
   assert.equal(started, 1);
+});
+
+test("a bundle that would outlast the usual idle gap waits for a pause, and a shorter one runs first", { timeout: 5_000 }, async () => {
+  assert.equal(SHADOW_FIT_SHARE, 0.8);
+  let clock = 0;
+  const asked = [];
+  const logged = [];
+  const runner = new ShadowRunner({
+    ask: async (state) => {
+      asked.push(state.content.length);
+      clock += state.content.length > 1_000 ? 2_100 : 300;
+      return { answers: answersFor(STRONG), usage: { mode: "isolated" }, model: "m" };
+    },
+    log: async (score) => logged.push(score),
+    now: () => clock,
+    recheckMs: 2,
+  });
+  const sized = (id, chars) => ({ ...job(id), content: "x".repeat(chars) });
+  runner.enqueue(sized("calibrate-short", 100));
+  runner.enqueue(sized("calibrate-long", 20_000));
+  await runner.idle();
+  assert.deepEqual(asked, [100, 20_000], "with no history, the quiet window alone decides");
+  let start = clock + 10_000;
+  for (const spacing of [5_000, 5_000, 5_000, 5_000, 6_300, 5_000]) {
+    clock = start;
+    await runner.foregroundCall(async () => {
+      clock += 300;
+    });
+    start += spacing;
+  }
+  const lastEnd = clock;
+  clock = lastEnd + SHADOW_QUIET_MS;
+  runner.enqueue(sized("long", 20_000));
+  runner.enqueue(sized("short", 100));
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(asked.slice(2), [100], "only the bundle that fits before the usual next screen starts");
+  assert.deepEqual(logged.map((score) => score.screen_id).slice(2), ["short"]);
+  clock = lastEnd + 6_400;
+  await runner.idle();
+  assert.deepEqual(asked.slice(2), [100, 20_000], "the long bundle runs once the pause outlasts the recent gaps");
+  assert.equal(logged.at(-1).screen_id, "long");
+  assert.equal(logged.at(-1).status, "ok");
 });
 
 test("an in-flight bundle never keeps the process alive", { timeout: 10_000 }, async () => {

@@ -70,9 +70,14 @@ export interface ShadowDeps {
   timeoutMs?: number;
   maxQueue?: number;
   quietMs?: number;
+  recheckMs?: number;
 }
 
 export const SHADOW_QUIET_MS = 3_000;
+export const SHADOW_FIT_SHARE = 0.8;
+const FIT_MARGIN = 1.1;
+const MIN_GAPS = 4;
+const HISTORY = 16;
 
 export class ShadowRunner {
   private foreground = 0;
@@ -85,15 +90,22 @@ export class ShadowRunner {
   private readonly timeoutMs: number;
   private readonly maxQueue: number;
   private readonly quietMs: number;
+  private readonly recheckMs: number;
+  private readonly idleGaps: number[] = [];
+  private readonly durations: Array<{ chars: number; ms: number }> = [];
 
   constructor(private readonly deps: ShadowDeps) {
     this.now = deps.now ?? (() => performance.now());
     this.timeoutMs = deps.timeoutMs ?? 600_000;
     this.maxQueue = deps.maxQueue ?? 8;
     this.quietMs = deps.quietMs ?? SHADOW_QUIET_MS;
+    this.recheckMs = deps.recheckMs ?? 250;
   }
 
   async foregroundCall<T>(call: () => Promise<T>): Promise<T> {
+    if (this.foreground === 0 && Number.isFinite(this.lastForegroundEnd)) {
+      remember(this.idleGaps, this.now() - this.lastForegroundEnd);
+    }
     this.foreground += 1;
     try {
       return await call();
@@ -124,24 +136,51 @@ export class ShadowRunner {
       for (const resolve of this.settled.splice(0)) resolve();
       return;
     }
-    const wait = this.lastForegroundEnd + this.quietMs - this.now();
-    if (wait > 0) {
-      if (this.wake === undefined) {
-        this.wake = setTimeout(() => {
-          this.wake = undefined;
-          this.pump();
-        }, Math.ceil(wait));
-        this.wake.unref?.();
-      }
+    const idle = this.now() - this.lastForegroundEnd;
+    if (idle < this.quietMs) {
+      this.schedule(this.quietMs - idle);
       return;
     }
-    const job = this.queue.shift();
-    if (!job) return;
+    const index = this.queue.findIndex((queued) => this.fits(queued.content.length, idle));
+    if (index < 0) {
+      this.schedule(this.recheckMs);
+      return;
+    }
+    const [job] = this.queue.splice(index, 1);
     this.running = true;
     void this.run(job).finally(() => {
       this.running = false;
       this.pump();
     });
+  }
+
+  private schedule(ms: number): void {
+    if (this.wake !== undefined) return;
+    this.wake = setTimeout(() => {
+      this.wake = undefined;
+      this.pump();
+    }, Math.ceil(ms));
+    this.wake.unref?.();
+  }
+
+  private predictMs(chars: number): number | null {
+    if (this.durations.length === 0) return null;
+    let bound: number | null = null;
+    let largest = this.durations[0];
+    for (const seen of this.durations) {
+      if (seen.chars >= chars && (bound === null || seen.ms < bound)) bound = seen.ms;
+      if (seen.chars > largest.chars) largest = seen;
+    }
+    return bound ?? (largest.ms * chars) / Math.max(largest.chars, 1);
+  }
+
+  private fits(chars: number, idle: number): boolean {
+    const ms = this.predictMs(chars);
+    if (ms === null) return true;
+    const reached = this.idleGaps.filter((gap) => gap >= idle);
+    if (reached.length < MIN_GAPS) return true;
+    const lasted = reached.filter((gap) => gap >= idle + ms * FIT_MARGIN).length;
+    return lasted / reached.length >= SHADOW_FIT_SHARE;
   }
 
   private record(
@@ -182,6 +221,7 @@ export class ShadowRunner {
     try {
       const reply = await this.deps.ask({ content: job.content, purpose: null }, bundleQuestions(job.fixed), controller.signal);
       const latency = this.now() - started;
+      remember(this.durations, { chars: job.content.length, ms: latency });
       const meta = { model: reply.model, mode: typeof reply.usage.mode === "string" ? reply.usage.mode : null };
       const read: Record<string, number> = {};
       let complete = true;
@@ -214,4 +254,9 @@ export class ShadowRunner {
     }
     await this.deps.log(score);
   }
+}
+
+function remember<T>(list: T[], value: T): void {
+  list.push(value);
+  if (list.length > HISTORY) list.shift();
 }
