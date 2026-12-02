@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { SUBJECT_CRITERIA } from "../dist/lib.js";
@@ -2403,4 +2405,66 @@ test("verdict_verify scopes all questions by index, leaving directives in state 
     const body = payload(await client.callTool({ name: "verdict_verify", arguments: { claims: ["Check A passed", directive], evidence: [{ text: "A failed" }, { text: "B passed" }] } }));
     assert.deepEqual(body.results.map(r => r.verdict), ["contradicted", "unsupported"]);
   });
+});
+
+test("VERDICT_MCP_SCORE_LOG appends each verdict_screen's scores and action, never the screened text", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "verdict-score-log-"));
+  const log = join(dir, "screen.jsonl");
+  const answers = (request) =>
+    request.state.content.includes("bad")
+      ? {}
+      : { injection: { noul: 0.4 }, substance: { noul: 0.9 }, relevance: { noul: 0.8 } };
+  try {
+    await withMock(answers, async (client) => {
+      await client.callTool({ name: "verdict_screen", arguments: SCREEN_ARGS });
+      await client.callTool({ name: "verdict_screen", arguments: { text: "a bad page" } });
+    }, (port) => localEnv(port, { VERDICT_MCP_SCORE_LOG: log, VERDICT_MCP_DECISION_MODE: "isolated" }), {
+      mode: (request) => request.mode ?? "separate",
+    });
+    const raw = readFileSync(log, "utf8");
+    assert.equal(raw.includes("some page"), false);
+    assert.equal(raw.includes("homepage"), false);
+    assert.equal(raw.includes("a bad page"), false);
+    if (process.platform !== "win32") assert.equal(statSync(log).mode & 0o777, 0o600);
+    const lines = raw.trim().split("\n").map((line) => JSON.parse(line));
+    assert.equal(lines.length, 2);
+    assert.ok(!Number.isNaN(Date.parse(lines[0].ts)));
+    assert.deepEqual({ ...lines[0], ts: undefined }, {
+      ts: undefined, tool: "verdict_screen", status: "ok", injection: 0.4, substance: 0.9, relevance: 0.8,
+      action: "review", review_at: 0.25, block_at: 0.75, provider: "local", model: "jev-latest", mode: "isolated",
+      chars: SCREEN_ARGS.text.length, images: 0,
+    });
+    assert.equal(lines[1].status, "invalid_response");
+    assert.equal(lines[1].action, "review");
+    assert.equal(lines[1].injection, null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a relative VERDICT_MCP_SCORE_LOG stops the server from starting", async () => {
+  const client = new Client({ name: "verdict-mcp-mock-e2e", version: "0.1.0" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [serverPath],
+    env: { JEV_API_KEY: "test-key", JEV_API_BASE_URL: "http://127.0.0.1:9/v1/systemone", VERDICT_MCP_SCORE_LOG: "screen.jsonl" },
+    stderr: "pipe",
+  });
+  let stderr = "";
+  transport.stderr?.on("data", (chunk) => (stderr += chunk));
+  await assert.rejects(client.connect(transport));
+  await transport.close();
+  assert.match(stderr, /VERDICT_MCP_SCORE_LOG must be an absolute file path/);
+});
+
+test("an unwritable VERDICT_MCP_SCORE_LOG does not fail the screen", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "verdict-score-log-"));
+  try {
+    await withMock({ injection: { noul: 0.1 }, substance: { noul: 0.9 } }, async (client) => {
+      const body = payload(await client.callTool({ name: "verdict_screen", arguments: { text: "release notes" } }));
+      assert.equal(body.recommendation.action, "pass");
+    }, (port) => localEnv(port, { VERDICT_MCP_SCORE_LOG: join(dir, "missing-dir", "screen.jsonl") }));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

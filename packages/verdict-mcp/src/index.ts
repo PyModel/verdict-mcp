@@ -23,7 +23,8 @@ Environment:
   JEV_API_KEY                Optional bearer token for the endpoint
   JEV_PROVIDER               local | typesafe | openrouter | cloudflare | vercel
   VERDICT_MCP_MODEL          Model slug (default: jev-latest)
-  VERDICT_MCP_DECISION_MODE  separate | isolated (local Verdict server only)
+  VERDICT_MCP_DECISION_MODE  separate | isolated (local Verdict server only; experimental)
+  VERDICT_MCP_SCORE_LOG      Absolute JSONL path for verdict_screen scores, no text (experimental)
   VERDICT_MCP_TRANSPORT      Set to http for the HTTP transport
   VERDICT_MCP_AUTH_TOKEN     Required for a non-loopback HTTP bind
 

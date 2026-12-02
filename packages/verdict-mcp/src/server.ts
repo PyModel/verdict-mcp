@@ -62,8 +62,10 @@ import {
   VERIFY_CLAIM_CRITERIA,
   worstAction,
 } from "./lib.js";
+import { logScreenScore, scoreLogPath } from "./score-log.js";
 
 export const MODEL = process.env.VERDICT_MCP_MODEL ?? "jev-latest";
+const SCORE_LOG = scoreLogPath();
 
 const { version: packageVersion } = createRequire(import.meta.url)("../package.json") as { version: string };
 
@@ -362,7 +364,24 @@ tools.registerTool(
     const injection = validateNoulAnswer(answers.injection);
     const substance = validateNoulAnswer(answers.substance);
     const relevance = purpose ? validateNoulAnswer(answers.relevance) : undefined;
+    const logged = {
+      review_at: reviewAt,
+      block_at: blockAt,
+      provider,
+      model,
+      mode: typeof usage.mode === "string" ? usage.mode : null,
+      chars: content?.length ?? 0,
+      images: images?.length ?? 0,
+    };
     if (injection === null || substance === null || (purpose && relevance === null)) {
+      await logScreenScore(SCORE_LOG, {
+        status: "invalid_response",
+        injection: injection ?? null,
+        substance: substance ?? null,
+        relevance: relevance ?? null,
+        action: "review",
+        ...logged,
+      });
       return text({
         tool: "verdict_screen",
         model: model,
@@ -376,6 +395,14 @@ tools.registerTool(
     }
 
     const recommendation = screenRecommendation({ injection, relevance: relevance ?? undefined, substance, blockAt, reviewAt });
+    await logScreenScore(SCORE_LOG, {
+      status: "ok",
+      injection,
+      substance,
+      relevance: relevance ?? null,
+      action: recommendation.action,
+      ...logged,
+    });
 
     return text({
       tool: "verdict_screen",

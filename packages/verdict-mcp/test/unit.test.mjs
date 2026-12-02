@@ -307,3 +307,12 @@ test("requestClientName reads the 2026-07-28 per-request clientInfo envelope", a
   assert.equal(requestClientName({}), undefined);
   assert.equal(requestClientName(null), undefined);
 });
+
+test("scoreLogPath is off unless set, and needs an absolute path", async () => {
+  const { scoreLogPath, logScreenScore } = await import("../dist/score-log.js");
+  assert.equal(scoreLogPath({}), undefined);
+  assert.equal(scoreLogPath({ VERDICT_MCP_SCORE_LOG: "" }), undefined);
+  assert.equal(scoreLogPath({ VERDICT_MCP_SCORE_LOG: "/tmp/screen.jsonl" }), "/tmp/screen.jsonl");
+  assert.throws(() => scoreLogPath({ VERDICT_MCP_SCORE_LOG: "screen.jsonl" }), /absolute file path/);
+  await logScreenScore(undefined, {});
+});
