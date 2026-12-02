@@ -15,6 +15,7 @@ export async function askJev(
   signal: AbortSignal | undefined,
   images: readonly string[] = [],
   client?: string,
+  mode?: "isolated",
 ): Promise<JevReply> {
   const transport = resolveTransport(process.env);
   const unsupported = imageSupportError(transport, images);
@@ -26,6 +27,7 @@ export async function askJev(
     signal: signal ?? new AbortController().signal,
     ...(images.length ? { images } : {}),
     ...(client ? { client } : {}),
+    ...(mode ? { mode } : {}),
   });
   if (!isRecord(reply.answers)) {
     throw new Error(`Jev provider ${transport.name} returned a response without an answers object`);

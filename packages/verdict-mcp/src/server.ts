@@ -1,7 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/server";
-import { choice, noul, readChoice, readNoul, readScore, score } from "@pymodel/verdict-mcp-agent-tools";
+import { choice, noul, readChoice, readNoul, readScore, resolveTransport, score } from "@pymodel/verdict-mcp-agent-tools";
 import { z } from "zod";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { askJev as askProvider } from "./provider.js";
 import { type ImageSource, loadImages, MAX_IMAGE_REF_CHARS, MAX_IMAGES } from "./images.js";
@@ -63,9 +64,32 @@ import {
   worstAction,
 } from "./lib.js";
 import { logScreenScore, scoreLogPath } from "./score-log.js";
+import { ShadowRunner, screenSideMode } from "./screen-side.js";
 
 export const MODEL = process.env.VERDICT_MCP_MODEL ?? "jev-latest";
 const SCORE_LOG = scoreLogPath();
+const SCREEN_SIDE = screenSideMode();
+if (SCREEN_SIDE === "shadow") {
+  if (!SCORE_LOG) {
+    throw new Error("VERDICT_MCP_SCREEN_SIDE=shadow needs VERDICT_MCP_SCORE_LOG: shadow scores are only written there.");
+  }
+  if (resolveTransport(process.env).name !== "local") {
+    throw new Error("VERDICT_MCP_SCREEN_SIDE=shadow needs the local Verdict server, which serves isolated mode.");
+  }
+  const decisionMode = process.env.VERDICT_MCP_DECISION_MODE?.trim();
+  if (decisionMode && decisionMode !== "separate") {
+    throw new Error(
+      "VERDICT_MCP_SCREEN_SIDE=shadow needs verdict_screen's separate-mode base: leave VERDICT_MCP_DECISION_MODE unset or set it to separate.",
+    );
+  }
+}
+const SHADOW =
+  SCREEN_SIDE === "shadow"
+    ? new ShadowRunner({
+        ask: (state, questions, signal) => askProvider(state, questions, MODEL, signal, [], "verdict-mcp shadow", "isolated"),
+        log: (shadowScore) => logScreenScore(SCORE_LOG, shadowScore),
+      })
+    : undefined;
 
 const { version: packageVersion } = createRequire(import.meta.url)("../package.json") as { version: string };
 
@@ -128,7 +152,8 @@ export function requestClientName(ctx: unknown): string | undefined {
 async function askJev(state: unknown, questions: Record<string, unknown>, signal?: AbortSignal, images?: readonly string[]) {
   const scope = requestScope.getStore();
   const loaded = await loadImages(images, scope?.images ?? { readFilePaths: false });
-  return askProvider(state, questions, MODEL, signal, loaded, scope?.client());
+  const call = () => askProvider(state, questions, MODEL, signal, loaded, scope?.client());
+  return SHADOW ? SHADOW.foregroundCall(call) : call();
 }
 
 const text = (payload: unknown) => ({
@@ -364,6 +389,7 @@ tools.registerTool(
     const injection = validateNoulAnswer(answers.injection);
     const substance = validateNoulAnswer(answers.substance);
     const relevance = purpose ? validateNoulAnswer(answers.relevance) : undefined;
+    const screenId = SHADOW ? randomUUID() : undefined;
     const logged = {
       review_at: reviewAt,
       block_at: blockAt,
@@ -372,6 +398,7 @@ tools.registerTool(
       mode: typeof usage.mode === "string" ? usage.mode : null,
       chars: content?.length ?? 0,
       images: images?.length ?? 0,
+      ...(screenId ? { screen_id: screenId } : {}),
     };
     if (injection === null || substance === null || (purpose && relevance === null)) {
       await logScreenScore(SCORE_LOG, {
@@ -403,6 +430,15 @@ tools.registerTool(
       action: recommendation.action,
       ...logged,
     });
+    if (SHADOW && screenId && content && !purpose && !images?.length) {
+      SHADOW.enqueue({
+        screenId,
+        content,
+        fixed: { injection: questions.injection, substance: questions.substance },
+        baseAction: recommendation.action,
+        injectionBase: injection,
+      });
+    }
 
     return text({
       tool: "verdict_screen",
