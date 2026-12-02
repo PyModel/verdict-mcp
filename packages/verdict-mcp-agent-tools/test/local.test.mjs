@@ -138,6 +138,23 @@ test("VERDICT_MCP_DECISION_MODE sends the mode and the reply reports the server'
   });
 });
 
+test("a per-request mode overrides VERDICT_MCP_DECISION_MODE for that request only", async () => {
+  await withEndpoint((request, res) => reply(res, { answers: answer, usage: { input_tokens: 2, output_tokens: 0 }, mode: request.body.mode ?? "separate" }), async (url, requests) => {
+    const signal = new AbortController().signal;
+    const unset = resolveTransport({ JEV_API_BASE_URL: url });
+    const isolated = await unset.ask({ state: null, questions, model: "jev-latest", signal, mode: "isolated" });
+    await unset.ask({ state: null, questions, model: "jev-latest", signal });
+    const separateEnv = resolveTransport({ JEV_API_BASE_URL: url, VERDICT_MCP_DECISION_MODE: "separate" });
+    await separateEnv.ask({ state: null, questions, model: "jev-latest", signal, mode: "isolated" });
+    await separateEnv.ask({ state: null, questions, model: "jev-latest", signal });
+    assert.equal(requests[0].body.mode, "isolated");
+    assert.equal(isolated.mode, "isolated");
+    assert.deepEqual(requests[1].body, { model: "jev-latest", state: null, questions });
+    assert.equal(requests[2].body.mode, "isolated");
+    assert.equal(requests[3].body.mode, "separate");
+  });
+});
+
 test("a server without isolated mode leaves the reply's mode unset", async () => {
   await withEndpoint((_request, res) => reply(res, { answers: answer, usage: { input_tokens: 2, output_tokens: 0 } }), async (url, requests) => {
     const response = await resolveTransport({ JEV_API_BASE_URL: url, VERDICT_MCP_DECISION_MODE: "isolated" }).ask({ state: null, questions, model: "jev-latest", signal: new AbortController().signal });

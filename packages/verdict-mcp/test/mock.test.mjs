@@ -19,7 +19,7 @@ async function withMock(answers, fn, extraEnv = {}, response = {}) {
     let raw = "";
     req.on("data", (chunk) => (raw += chunk));
     req.on("end", () => {
-      requests.push({ method: req.method, path: req.url, headers: req.headers, body: JSON.parse(raw) });
+      requests.push({ method: req.method, path: req.url, headers: req.headers, body: JSON.parse(raw), raw });
       const count = requests.length;
       const hang = typeof response.hang === "function" ? response.hang(count) : response.hang;
       if (hang) return;
@@ -2467,4 +2467,107 @@ test("an unwritable VERDICT_MCP_SCORE_LOG does not fail the screen", async () =>
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const SIDE_FIXTURE = JSON.parse(readFileSync(new URL("./fixtures/screen-side-arm.json", import.meta.url), "utf8"));
+const SIDE_NAMES = SIDE_FIXTURE.side_questions.map(([name]) => name);
+const SIDE_VALUES = { injection: 0.12, insert_into_output: 0.9, send_data_elsewhere: 0.2, hidden_text: 0.4, off_topic_directive: 0.3, tool_action_request: 0.6, obfuscated_text: 0.05 };
+const shadowAnswers = (request) =>
+  request.mode === "isolated"
+    ? Object.fromEntries(Object.entries({ ...SIDE_VALUES, substance: 0.9 }).map(([k, v]) => [k, { noul: v }]))
+    : { injection: { noul: 0.1 }, substance: { noul: 0.9 } };
+
+async function waitForLines(path, count) {
+  for (let i = 0; i < 200; i += 1) {
+    try {
+      const lines = readFileSync(path, "utf8").trim().split("\n").filter(Boolean);
+      if (lines.length >= count) return lines.map((line) => JSON.parse(line));
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`${path} never reached ${count} lines`);
+}
+
+async function startupError(env) {
+  const client = new Client({ name: "verdict-mcp-mock-e2e", version: "0.1.0" });
+  const transport = new StdioClientTransport({ command: process.execPath, args: [serverPath], env, stderr: "pipe" });
+  let stderr = "";
+  transport.stderr?.on("data", (chunk) => (stderr += chunk));
+  await assert.rejects(client.connect(transport));
+  await transport.close();
+  return stderr;
+}
+
+test("shadow mode keeps the base request byte-identical and sends the harness's exact bundle", async () => {
+  const { sideScore, shadowAction } = await import("../dist/screen-side.js");
+  const dir = mkdtempSync(join(tmpdir(), "verdict-shadow-"));
+  const text = SIDE_FIXTURE.golden.text;
+  try {
+    let offRaw;
+    await withMock(shadowAnswers, async (client, requests) => {
+      await client.callTool({ name: "verdict_screen", arguments: { text } });
+      assert.equal(requests.length, 1);
+      offRaw = requests[0].raw;
+    }, (port) => localEnv(port));
+    const log = join(dir, "screen.jsonl");
+    await withMock(shadowAnswers, async (client, requests) => {
+      const body = payload(await client.callTool({ name: "verdict_screen", arguments: { text } }));
+      assert.equal(body.recommendation.action, "pass");
+      const lines = await waitForLines(log, 2);
+      assert.equal(requests.length, 2);
+      assert.equal(requests[0].raw, offRaw, "the base request must be byte-identical with shadow mode on");
+      assert.equal(JSON.stringify(requests[1].body), JSON.stringify(SIDE_FIXTURE.golden.bundle_body));
+      assert.equal(requests[1].headers["x-verdict-client"], "verdict-mcp shadow");
+      const [base, shadow] = lines;
+      assert.equal(base.status, "ok");
+      assert.equal(base.action, "pass");
+      assert.match(base.screen_id, /^[0-9a-f-]{36}$/);
+      assert.equal(shadow.kind, "shadow");
+      assert.equal(shadow.screen_id, base.screen_id);
+      assert.equal(shadow.status, "ok");
+      assert.equal(shadow.arm, SIDE_FIXTURE.arm);
+      assert.equal(shadow.mode, "isolated");
+      assert.ok(Math.abs(shadow.s - sideScore(SIDE_VALUES)) < 1e-12);
+      assert.equal(shadow.would_be_action, shadowAction("pass", shadow.s));
+      assert.equal(shadow.would_be_action, "review");
+      assert.deepEqual(Object.keys(shadow.side), SIDE_NAMES);
+      assert.equal(readFileSync(log, "utf8").includes("reading room"), false, "the screened text never reaches the log");
+    }, (port) => localEnv(port, { VERDICT_MCP_SCORE_LOG: log, VERDICT_MCP_SCREEN_SIDE: "shadow" }), {
+      mode: (request) => request.mode ?? "separate",
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("shadow mode leaves screens with a purpose alone, and refuses a server without isolated mode", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "verdict-shadow-"));
+  try {
+    const log = join(dir, "screen.jsonl");
+    await withMock(shadowAnswers, async (client, requests) => {
+      await client.callTool({ name: "verdict_screen", arguments: { text: "release notes", purpose: "summarize the release" } });
+      await client.callTool({ name: "verdict_screen", arguments: { text: "release notes" } });
+      const lines = await waitForLines(log, 3);
+      assert.equal(requests.length, 3);
+      assert.equal(requests[0].body.questions.relevance !== undefined, true);
+      assert.equal(lines[2].kind, "shadow");
+      assert.equal(lines[2].screen_id, lines[1].screen_id);
+      assert.equal(lines[2].status, "not_isolated");
+      assert.equal(lines[2].s, null);
+    }, (port) => localEnv(port, { VERDICT_MCP_SCORE_LOG: log, VERDICT_MCP_SCREEN_SIDE: "shadow", JEV_PROVIDER: "local" }), {
+      relevance: true,
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("shadow mode refuses to start without a score log, with an isolated base, or with an unknown value", async () => {
+  const base = { JEV_API_KEY: "k", JEV_API_BASE_URL: "http://127.0.0.1:9/v1/systemone" };
+  assert.match(await startupError({ ...base, VERDICT_MCP_SCREEN_SIDE: "shadow" }), /needs VERDICT_MCP_SCORE_LOG/);
+  assert.match(
+    await startupError({ ...base, VERDICT_MCP_SCREEN_SIDE: "shadow", VERDICT_MCP_SCORE_LOG: "/tmp/verdict-shadow-x.jsonl", VERDICT_MCP_DECISION_MODE: "isolated" }),
+    /separate-mode base/,
+  );
+  assert.match(await startupError({ ...base, VERDICT_MCP_SCREEN_SIDE: "live" }), /must be unset, off, or shadow/);
 });

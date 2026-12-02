@@ -218,7 +218,7 @@ export const local: BuiltinDriver = {
     return {
       name: "local",
       supportsImages: true,
-      async ask({ state, questions, model, signal, images, client }) {
+      async ask({ state, questions, model, signal, images, client, mode: requestMode }) {
         const headers: Record<string, string> = { "Content-Type": "application/json" };
         if (key) headers.Authorization = `Bearer ${key}`;
         const caller = clientOverride ?? clientName(client);
@@ -228,7 +228,7 @@ export const local: BuiltinDriver = {
           const { response, bodyText } = await fetchWithResilience(url, {
             method: "POST",
             headers,
-            body: JSON.stringify({ model, state, questions, ...(images?.length ? { images } : {}), ...(mode ? { mode } : {}) }),
+            body: JSON.stringify({ model, state, questions, ...(images?.length ? { images } : {}), ...((requestMode ?? mode) ? { mode: requestMode ?? mode } : {}) }),
           }, deadline, timeoutMs, maxAttempts);
           if (response.status === 501 && images?.length) {
             throw Object.assign(new Error(IMAGES_UNSUPPORTED), { status: 501, code: "images_unsupported" });

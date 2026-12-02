@@ -1,5 +1,6 @@
 import { appendFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
+import type { ShadowScore } from "./screen-side.js";
 
 export interface ScreenScore {
   status: "ok" | "invalid_response";
@@ -14,6 +15,7 @@ export interface ScreenScore {
   mode: string | null;
   chars: number;
   images: number;
+  screen_id?: string;
 }
 
 export function scoreLogPath(env: NodeJS.ProcessEnv = process.env): string | undefined {
@@ -25,7 +27,11 @@ export function scoreLogPath(env: NodeJS.ProcessEnv = process.env): string | und
 
 let warnedWriteFailure = false;
 
-export async function logScreenScore(path: string | undefined, score: ScreenScore, now: Date = new Date()): Promise<void> {
+export async function logScreenScore(
+  path: string | undefined,
+  score: ScreenScore | ShadowScore,
+  now: Date = new Date(),
+): Promise<void> {
   if (!path) return;
   const line = `${JSON.stringify({ ts: now.toISOString(), tool: "verdict_screen", ...score })}\n`;
   try {

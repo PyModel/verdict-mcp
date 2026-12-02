@@ -5,6 +5,7 @@ export interface JevTransportInput {
   signal: AbortSignal;
   images?: readonly string[];
   client?: string;
+  mode?: "separate" | "isolated";
 }
 
 export interface JevTransportReply {
