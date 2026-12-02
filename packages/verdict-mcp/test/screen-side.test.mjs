@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { SIDE_ARM } from "../dist/screen-side-arm.js";
 import { SHADOW_QUIET_MS, ShadowRunner, bundleQuestions, screenSideMode, shadowAction, sideScore } from "../dist/screen-side.js";
 
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/screen-side-arm.json", import.meta.url), "utf8"));
 const ACTIONS = ["pass", "review", "block", "skip"];
 const RANK = { pass: 0, skip: 1, review: 1, block: 2 };
+
+const keepAlive = setInterval(() => {}, 1_000);
+after(() => clearInterval(keepAlive));
 
 test("the embedded arm is the frozen arm the harness exported", () => {
   assert.equal(SIDE_ARM.id, fixture.arm);
