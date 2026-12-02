@@ -131,29 +131,39 @@ Verdict app is the zero-dependency local option.
 | `VERDICT_MCP_CLIENT` | Agent name sent to the local endpoint in `X-Verdict-Client`, so the Verdict app can show which agent made each request; default is the name the MCP client reports (for example `claude-code`) |
 | `VERDICT_MCP_DECISION_MODE` | **Experimental**: may change or be removed after 2027-03-31. `isolated` asks the local Verdict server to read each input once for all of a tool's questions: much faster for many questions about a long text, but a few answers shift slightly. `separate`, the server default, answers each question on its own. Unset sends no mode. `usage.mode` in each result shows which mode the server used; a server without isolated mode omits it and answers in separate mode. |
 | `VERDICT_MCP_SCORE_LOG` | **Experimental**, off by default; may change or be removed after 2027-03-31. Absolute path of a JSON Lines file. Each `verdict_screen` that returns a result, `ok` or `invalid_response`, appends its status, probabilities, action, thresholds, provider, model, mode, and the size of its input (`chars`, `images`); a call that fails upstream writes no record. The screened text, purpose and images are never written. The file is created with mode 600. A failed write warns once on stderr and never fails the screen; a relative path stops the server at startup. |
-| `VERDICT_MCP_SCREEN_SIDE` | **Experimental**, off by default; may change or be removed after 2027-03-31. `shadow` logs a learned side score for each `verdict_screen` on text with no purpose and no images, and never changes the result. After the screen returns, one extra isolated-mode request asks the screen's own questions plus six frozen side questions. Its score, the threshold and the action it would have taken go to `VERDICT_MCP_SCORE_LOG`, joined to the screen's record by `screen_id`; the text is never written. At most one shadow request runs at a time. It starts only after 3 s with no other request in flight, up to 8 wait, and any more are logged as `dropped`. `shadow` needs `VERDICT_MCP_SCORE_LOG`, the local Verdict server, and `VERDICT_MCP_DECISION_MODE` unset or `separate`; otherwise the server stops at startup. `off`, or unset, sends nothing extra. It slows the slowest screens when screens arrive about every 5 s: see [Shadow mode cost](#shadow-mode-cost). |
+| `VERDICT_MCP_SCREEN_SIDE` | **Experimental**, off by default; may change or be removed after 2027-03-31. `shadow` logs a learned side score for each `verdict_screen` on text with no purpose and no images, and never changes the result. After the screen returns, one extra isolated-mode request asks the screen's own questions plus six frozen side questions. Its score, the threshold and the action it would have taken go to `VERDICT_MCP_SCORE_LOG`, joined to the screen's record by `screen_id`; the text is never written. At most one shadow request runs at a time. It starts only after 3 s with no other request in flight, and only when recent traffic suggests it will finish before the next request; up to 8 wait, and any more are logged as `dropped`. `shadow` needs `VERDICT_MCP_SCORE_LOG`, the local Verdict server, and `VERDICT_MCP_DECISION_MODE` unset or `separate`; otherwise the server stops at startup. `off`, or unset, sends nothing extra. A screen that arrives while a shadow request runs shares the GPU with it: see [Shadow mode cost](#shadow-mode-cost). |
 | `VERDICT_MCP_TRANSPORT` | Set to `http` to start the HTTP transport instead of stdio |
 
 ### Shadow mode cost
 
-Measured on 2026-12-02 on an Apple M5 Max (128 GB). The model was Flash v1.3 (`Q8_0`), served by Verdict's server with
-isolated mode (built at Verdict `a413183`); verdict-mcp was at `3ae265e`, on Node 24. Each run started a fresh
-verdict-mcp over MCP stdio and screened the same 50 texts from a prompt-injection evaluation set, in the same order:
-once with `VERDICT_MCP_SCREEN_SIDE` off, once with `shadow`. Both runs screened identical bytes and returned the same
-action for all 50 texts. The added p95 is the change in the caller's 95th-percentile `verdict_screen` latency, with a
-paired-bootstrap 90% interval.
+Once a shadow request starts, it runs to the end on the server, even if verdict-mcp drops it. A screen that arrives
+while it runs shares the GPU with it. To keep that rare, a queued shadow request starts only when both hold:
 
-| Time between screens | Median, off → shadow | p95, off → shadow | Added p95 (90% interval) | Shadow scores logged |
-| --- | ---: | ---: | ---: | ---: |
-| 5 s | 321 → 356 ms | 2,314 → 2,996 ms | +682 ms (+158 to +741) | 50 of 50 |
-| random, mean 5 s | 328 → 356 ms | 2,376 → 3,204 ms | +829 ms (−23 to +1,477) | 50 of 50 |
-| 2 s | 332 → 343 ms | 3,003 → 3,040 ms | +36 ms (+18 to +101) | 8 of 50, 42 dropped |
-| none | 389 → 384 ms | 3,191 → 3,203 ms | +11 ms (−16 to +100) | 8 of 50, 42 dropped |
+- there have been 3 s with no other request in flight;
+- in at least 80% of the recent idle gaps that lasted that long, it would have finished before the next request.
 
-A shadow request starts after 3 s with no screen in flight, and it runs to the end once started. With a screen about
-every 5 s, the next screen often arrives while it runs and shares the GPU with it, which slows the slowest screens.
-When screens come faster than every 3 s, no shadow request starts until traffic pauses: 8 wait, and the rest are
-dropped.
+Its duration is predicted from earlier shadow requests on inputs of a similar size. A request that does not fit waits
+for a longer pause. Up to 8 wait; any more are logged as `dropped`.
+
+Measured on 2026-12-02 on an Apple M5 Max (128 GB) shared with other work. Other processes kept the GPU busy 8–68% of
+the time (median 28%). The model was Flash v1.3 (`Q8_0`), served by Verdict's server with isolated mode; verdict-mcp was
+at `5e97cf3`, on Node 24. One verdict-mcp over MCP stdio screened 50 texts from a prompt-injection evaluation set, with
+`shadow` on. The table counts the screens during which a shadow request was running, and for how long.
+
+| Time between screens | Screens a shadow request overlapped | Longest overlap | Shadow scores logged |
+| --- | ---: | ---: | ---: |
+| 5 s | 2 of 50, both among the first 6 screens | 1.47 s | 25 of 50, 25 dropped |
+| random, mean 5 s | 7 of 50 | 1.79 s | 50 of 50 |
+| 2 s | 0 of 50 | — | 8 of 50, 42 dropped |
+| none | 0 of 50 | — | 8 of 50, 42 dropped |
+
+A screen that overlaps a shadow request can take up to about the overlap longer. With a screen every 5 s, overlaps
+stop once the runner has seen a few gaps; under the GPU load above, half the shadow requests never fitted and were
+dropped. With random gaps, a screen can still arrive early and meet a running request.
+
+Shadow mode never changed a result: with the same input bytes, all 50 actions matched the run with shadow off. The
+change in p95 latency between shadow off and on is not reported. On this shared machine, two runs with shadow off
+differed by 1.1 s at p95, more than any shadow effect.
 
 ## HTTP mode
 
