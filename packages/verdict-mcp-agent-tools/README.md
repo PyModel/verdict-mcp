@@ -67,6 +67,12 @@ response bodies over 1 MB. An input longer than the server reads per request is 
 returns `input_too_large` with the input's token count and the server's limit. The TypeSafe transport retries the same transient statuses; the
 other providers do not retry.
 
+`VERDICT_MCP_DECISION_MODE=isolated` asks a local Verdict server to read the state once for all the questions of a
+request, which is much faster for many questions about a long state but shifts a few answers slightly; `separate`
+answers each question on its own, the server's default. Unset, the request carries no mode. Any other value is a
+`configuration_error`. When the server reports the mode it used, the reply and a successful `ask` result carry it as
+`mode`; a server without isolated mode leaves it out and answers in separate mode.
+
 ## Development
 
 ```bash

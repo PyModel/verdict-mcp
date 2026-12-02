@@ -119,3 +119,44 @@ test("VERDICT_MCP_CLIENT overrides the agent name the MCP client reports", async
     assert.equal(requests[0].headers["x-verdict-client"], "my-agent");
   });
 });
+
+test("VERDICT_MCP_DECISION_MODE sends the mode and the reply reports the server's mode", async () => {
+  await withEndpoint((request, res) => reply(res, { answers: answer, usage: { input_tokens: 2, output_tokens: 0 }, mode: request.body.mode ?? "separate" }), async (url, requests) => {
+    const signal = new AbortController().signal;
+    const isolated = await resolveTransport({ JEV_API_BASE_URL: url, VERDICT_MCP_DECISION_MODE: " isolated " }).ask({ state: null, questions, model: "jev-latest", signal });
+    const separate = await resolveTransport({ JEV_API_BASE_URL: url, VERDICT_MCP_DECISION_MODE: "separate" }).ask({ state: null, questions, model: "jev-latest", signal });
+    const unset = await resolveTransport({ JEV_API_BASE_URL: url, VERDICT_MCP_DECISION_MODE: "" }).ask({ state: null, questions, model: "jev-latest", signal });
+    assert.equal(requests[0].body.mode, "isolated");
+    assert.equal(requests[1].body.mode, "separate");
+    assert.equal(Object.hasOwn(requests[2].body, "mode"), false);
+    assert.equal(isolated.mode, "isolated");
+    assert.equal(separate.mode, "separate");
+    assert.equal(unset.mode, "separate");
+    const result = await ask({ state: null, questions, model: "jev-latest", signal }, { env: { JEV_API_BASE_URL: url, VERDICT_MCP_DECISION_MODE: "isolated" } });
+    assert.equal(result.ok, true, result.ok ? "" : result.message);
+    assert.equal(result.mode, "isolated");
+  });
+});
+
+test("a server without isolated mode leaves the reply's mode unset", async () => {
+  await withEndpoint((_request, res) => reply(res, { answers: answer, usage: { input_tokens: 2, output_tokens: 0 } }), async (url, requests) => {
+    const response = await resolveTransport({ JEV_API_BASE_URL: url, VERDICT_MCP_DECISION_MODE: "isolated" }).ask({ state: null, questions, model: "jev-latest", signal: new AbortController().signal });
+    assert.equal(requests[0].body.mode, "isolated");
+    assert.equal(Object.hasOwn(response, "mode"), false);
+  });
+});
+
+test("an invalid VERDICT_MCP_DECISION_MODE or reply mode is rejected", async () => {
+  for (const env of [{ VERDICT_MCP_DECISION_MODE: "joint" }, { VERDICT_MCP_DECISION_MODE: "Isolated" }, { JEV_PROVIDER: "local", VERDICT_MCP_DECISION_MODE: "joint" }]) {
+    assert.throws(() => resolveTransport({ JEV_API_BASE_URL: "http://127.0.0.1:1/v1/decisions", ...env }), /VERDICT_MCP_DECISION_MODE must be unset, empty, separate, or isolated/);
+  }
+  const rejected = await ask({ state: null, questions, model: "jev-latest", signal: new AbortController().signal }, { env: { JEV_API_BASE_URL: "http://127.0.0.1:1/v1/decisions", VERDICT_MCP_DECISION_MODE: "joint" } });
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.code, "configuration_error");
+  await withEndpoint((_request, res) => reply(res, { answers: answer, usage: { input_tokens: 1, output_tokens: 0 }, mode: 2 }), async (url) => {
+    await assert.rejects(
+      resolveTransport({ JEV_API_BASE_URL: url }).ask({ state: null, questions, model: "jev-latest", signal: new AbortController().signal }),
+      /mode must be absent or a string/,
+    );
+  });
+});

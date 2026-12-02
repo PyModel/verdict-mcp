@@ -146,6 +146,13 @@ export async function ask(input: JevTransportInput, config: AskConfig = {}): Pro
     return fail("<response>", "invalid_usage", "usage counters must be non-negative safe integers");
   }
   if (typeof reply.model !== "string" || !reply.model.trim()) return fail("<response>", "invalid_model", "effective model must be nonempty");
-  return { ok: true, answer: Object.fromEntries(validated), usage: reply.usage as JevTransportReply["usage"], provider, model: reply.model as string };
+  return {
+    ok: true,
+    answer: Object.fromEntries(validated),
+    usage: reply.usage as JevTransportReply["usage"],
+    provider,
+    model: reply.model as string,
+    ...(typeof reply.mode === "string" ? { mode: reply.mode } : {}),
+  };
 }
 

@@ -14,6 +14,13 @@ const positiveInt = (value: string | undefined, fallback: number): number => {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 };
 
+function decisionMode(value: string | undefined): "separate" | "isolated" | undefined {
+  const mode = value?.trim();
+  if (!mode) return undefined;
+  if (mode === "separate" || mode === "isolated") return mode;
+  throw new Error("VERDICT_MCP_DECISION_MODE must be unset, empty, separate, or isolated.");
+}
+
 function clientName(value: string | undefined): string | undefined {
   const cleaned = value?.replace(/[^ -~]/g, "").replace(/ +/g, " ").trim().slice(0, MAX_CLIENT_CHARS).trim();
   return cleaned || undefined;
@@ -199,10 +206,12 @@ export const local: BuiltinDriver = {
   isConfigured: (env) => Boolean(env.JEV_API_BASE_URL?.trim()),
   assertConfigured(env) {
     assertEndpoint(env);
+    decisionMode(env.VERDICT_MCP_DECISION_MODE);
   },
   create(env) {
     const url = assertEndpoint(env);
     const key = env.JEV_API_KEY;
+    const mode = decisionMode(env.VERDICT_MCP_DECISION_MODE);
     const clientOverride = clientName(env.VERDICT_MCP_CLIENT);
     const timeoutMs = positiveInt(env.VERDICT_MCP_REQUEST_TIMEOUT_MS, 600_000);
     const maxAttempts = Math.min(6, Math.max(1, positiveInt(env.VERDICT_MCP_MAX_ATTEMPTS, 3)));
@@ -219,7 +228,7 @@ export const local: BuiltinDriver = {
           const { response, bodyText } = await fetchWithResilience(url, {
             method: "POST",
             headers,
-            body: JSON.stringify(images?.length ? { model, state, questions, images } : { model, state, questions }),
+            body: JSON.stringify({ model, state, questions, ...(images?.length ? { images } : {}), ...(mode ? { mode } : {}) }),
           }, deadline, timeoutMs, maxAttempts);
           if (response.status === 501 && images?.length) {
             throw Object.assign(new Error(IMAGES_UNSUPPORTED), { status: 501, code: "images_unsupported" });
@@ -250,10 +259,14 @@ export const local: BuiltinDriver = {
           if (body.model !== undefined && body.model !== null && typeof body.model !== "string") {
             throw invalid("model must be absent or a string.");
           }
+          if (body.mode !== undefined && body.mode !== null && typeof body.mode !== "string") {
+            throw invalid("mode must be absent or a string.");
+          }
           return {
             answers: body.answers,
             usage: { input_tokens: inputTokens, output_tokens: outputTokens },
             model: typeof body.model === "string" ? body.model : model,
+            ...(typeof body.mode === "string" ? { mode: body.mode } : {}),
           };
         } finally {
           deadline.dispose();

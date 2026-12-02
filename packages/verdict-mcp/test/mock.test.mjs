@@ -38,6 +38,7 @@ async function withMock(answers, fn, extraEnv = {}, response = {}) {
       };
       if (response.usage !== null) mockBody.usage = response.usage ?? { input_tokens: 10, output_tokens: 10 };
       if (response.model !== undefined) mockBody.model = response.model;
+      if (response.mode !== undefined) mockBody.mode = typeof response.mode === "function" ? response.mode(JSON.parse(raw)) : response.mode;
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(typeof response.raw === "string" ? response.raw : JSON.stringify(mockBody));
     });
@@ -150,6 +151,27 @@ test("local endpoint parses verdicts and reports the endpoint usage and default 
     localEnv,
     { usage: { input_tokens: 42, output_tokens: 7 } },
   );
+});
+
+test("VERDICT_MCP_DECISION_MODE reaches the endpoint and the server's mode is reported in usage", async () => {
+  const answers = (request) => ({ relation_claim0: pick("supports", Object.keys(request.questions.relation_claim0.criteria)) });
+  const call = (client) => client.callTool({ name: "verdict_verify", arguments: { claims: ["A"], evidence: "A" } });
+  const echo = { usage: { input_tokens: 5, output_tokens: 0 }, mode: (request) => request.mode ?? "separate" };
+  await withMock(answers, async (client, requests) => {
+    const body = payload(await call(client));
+    assert.equal(requests[0].body.mode, "isolated");
+    assert.deepEqual(body.usage, { input_tokens: 5, output_tokens: 0, mode: "isolated" });
+  }, (port) => localEnv(port, { VERDICT_MCP_DECISION_MODE: "isolated" }), echo);
+  await withMock(answers, async (client, requests) => {
+    const body = payload(await call(client));
+    assert.equal(Object.hasOwn(requests[0].body, "mode"), false);
+    assert.deepEqual(body.usage, { input_tokens: 5, output_tokens: 0, mode: "separate" });
+  }, localEnv, echo);
+  await withMock(answers, async (client, requests) => {
+    const body = payload(await call(client));
+    assert.equal(requests[0].body.mode, "isolated");
+    assert.deepEqual(body.usage, { input_tokens: 5, output_tokens: 0 });
+  }, (port) => localEnv(port, { VERDICT_MCP_DECISION_MODE: "isolated" }), { usage: { input_tokens: 5, output_tokens: 0 } });
 });
 
 test("local endpoint rejects a malformed response", async () => {

@@ -3,7 +3,7 @@ import { isRecord } from "./lib.js";
 
 export interface JevReply {
   answers: Record<string, unknown>;
-  usage: { input_tokens: number; output_tokens: number };
+  usage: { input_tokens: number; output_tokens: number; mode?: string };
   provider: string;
   model: string;
 }
@@ -32,7 +32,7 @@ export async function askJev(
   }
   return {
     answers: reply.answers,
-    usage: reply.usage,
+    usage: typeof reply.mode === "string" ? { ...reply.usage, mode: reply.mode } : reply.usage,
     provider: transport.name,
     model: reply.model,
   };

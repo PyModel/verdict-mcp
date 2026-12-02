@@ -11,6 +11,7 @@ export interface JevTransportReply {
   answers: unknown;
   usage: { input_tokens: number; output_tokens: number };
   model: string;
+  mode?: string;
 }
 
 export interface JevTransport {
@@ -51,7 +52,7 @@ export type RejectionCode =
   | "input_too_large";
 
 export type AskResult =
-  | { ok: true; answer: Record<string, JevAnswer>; usage: JevTransportReply["usage"]; model: string; provider: string }
+  | { ok: true; answer: Record<string, JevAnswer>; usage: JevTransportReply["usage"]; model: string; provider: string; mode?: string }
   | { ok: false; code: RejectionCode; message: string };
 
 export interface AskConfig {
