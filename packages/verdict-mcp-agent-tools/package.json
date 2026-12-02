@@ -1,6 +1,6 @@
 {
   "name": "@pymodel/verdict-mcp-agent-tools",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Transport layer and question builders for Verdict-mcp: local Jev endpoint first, with fail-closed reply validation.",
   "type": "module",
   "license": "MIT",

@@ -1,6 +1,6 @@
 {
   "name": "@pymodel/verdict-mcp",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Local MCP server exposing typed judgment tools: verify claims, screen for injection, find, rerank, classify, decide, compare passages, extract fields, audit values, review patches, and gate completion claims.",
   "type": "module",
   "license": "MIT",
@@ -72,7 +72,7 @@
   "dependencies": {
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
-    "@pymodel/verdict-mcp-agent-tools": "^0.2.0",
+    "@pymodel/verdict-mcp-agent-tools": "^0.3.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

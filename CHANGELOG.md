@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0](https://github.com/PyModel/verdict-mcp/compare/v0.3.0...v0.4.0) (2026-12-01)
+
+
+### Features
+
+* name the calling agent in X-Verdict-Client ([#12](https://github.com/PyModel/verdict-mcp/issues/12)) ([1aae09b](https://github.com/PyModel/verdict-mcp/commit/1aae09b09f0c66eecd00433f4e0d49f83834fb3d))
+
 ## [0.3.0](https://github.com/PyModel/verdict-mcp/compare/v0.2.0...v0.3.0) (2026-12-01)
 
 
