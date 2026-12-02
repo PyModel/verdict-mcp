@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0](https://github.com/PyModel/verdict-mcp/compare/agent-tools-v0.3.0...agent-tools-v0.4.0) (2026-12-02)
+
+
+### Features
+
+* add an experimental, opt-in score log for verdict_screen ([#19](https://github.com/PyModel/verdict-mcp/issues/19)) ([212bde9](https://github.com/PyModel/verdict-mcp/commit/212bde946092237c623f5e632d124d2827622ac3))
+* log an experimental shadow side score for verdict_screen ([#20](https://github.com/PyModel/verdict-mcp/issues/20)) ([c1393f4](https://github.com/PyModel/verdict-mcp/commit/c1393f45c38f5e1d2e9c17d3a4171ad0cf90c7f2))
+* opt in to Verdict's isolated decision mode ([#16](https://github.com/PyModel/verdict-mcp/issues/16)) ([5ccea34](https://github.com/PyModel/verdict-mcp/commit/5ccea342d028b66f7d0ab1b264200336c77961a4))
+
+
+### Bug Fixes
+
+* validate questions before sending a request ([#18](https://github.com/PyModel/verdict-mcp/issues/18)) ([f37c4a1](https://github.com/PyModel/verdict-mcp/commit/f37c4a13ca833d658dc4bd2cdc68328450916aa3))
+
 ## [0.3.0](https://github.com/PyModel/verdict-mcp/compare/agent-tools-v0.2.0...agent-tools-v0.3.0) (2026-12-01)
 
 
