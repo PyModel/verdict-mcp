@@ -2425,7 +2425,7 @@ test("VERDICT_MCP_SCORE_LOG appends each verdict_screen's scores and action, nev
     assert.equal(raw.includes("some page"), false);
     assert.equal(raw.includes("homepage"), false);
     assert.equal(raw.includes("a bad page"), false);
-    assert.equal(statSync(log).mode & 0o777, 0o600);
+    if (process.platform !== "win32") assert.equal(statSync(log).mode & 0o777, 0o600);
     const lines = raw.trim().split("\n").map((line) => JSON.parse(line));
     assert.equal(lines.length, 2);
     assert.ok(!Number.isNaN(Date.parse(lines[0].ts)));
