@@ -23,8 +23,11 @@ const ENV_KEYS = [
 
 const MAX_CACHE_ENTRIES = 256, MAX_CACHE_BYTES = 8 * 1024 * 1024;
 const envSig = (env: Env) => ENV_KEYS.map((k) => `${k}=${env[k] ?? ""}`).join("\0");
-const hashKey = (sig: string, model: string, mode: string | undefined, state: unknown, questions: Record<string, unknown>) =>
-  createHash("sha256").update(sig).update("\0").update(model).update("\0").update(mode ?? "").update("\0").update(JSON.stringify(state) ?? "undefined").update("\0").update(JSON.stringify(questions) ?? "undefined").digest("base64url");
+const hashKey = (sig: string, model: string, mode: string | undefined, state: unknown, questions: Record<string, unknown>, images: readonly string[]) => {
+  const h = createHash("sha256").update(sig).update("\0").update(model).update("\0").update(mode ?? "").update("\0").update(JSON.stringify(state) ?? "undefined").update("\0").update(JSON.stringify(questions) ?? "undefined");
+  for (const img of images) h.update("\0").update(img);
+  return h.digest("base64url");
+};
 
 export function createVerdictRuntime(env: Env = process.env, opts: VerdictRuntimeOptions = {}): VerdictRuntime {
   const model = env.VERDICT_MCP_MODEL ?? "jev-latest";
@@ -56,8 +59,8 @@ export function createVerdictRuntime(env: Env = process.env, opts: VerdictRuntim
     const { transport, sig } = getTransport();
     const unsupported = imageSupportError(transport, images);
     if (unsupported) throw new Error(unsupported);
-    const key = images.length === 0 ? hashKey(sig, model, mode, state, questions) : undefined;
-    if (key && cacheTtlMs > 0) {
+    const key = hashKey(sig, model, mode, state, questions, images);
+    if (cacheTtlMs > 0) {
       const hit = cache.get(key);
       if (hit && Date.now() < hit.expiresAt) {
         cache.delete(key); cache.set(key, hit);
@@ -69,7 +72,7 @@ export function createVerdictRuntime(env: Env = process.env, opts: VerdictRuntim
       const reply = await transport.ask({ state, questions, model, signal: upstreamSignal, ...(images.length ? { images } : {}), ...(client ? { client } : {}), ...(mode ? { mode } : {}) });
       if (!isRecord(reply.answers)) throw new Error(`Jev provider ${transport.name} returned a response without an answers object`);
       const formatted: JevReply = { answers: reply.answers, usage: typeof reply.mode === "string" ? { ...reply.usage, mode: reply.mode } : reply.usage, provider: transport.name, model: reply.model };
-      if (key && cacheTtlMs > 0) {
+      if (cacheTtlMs > 0) {
         const bytes = Buffer.byteLength(JSON.stringify(formatted));
         if (bytes <= MAX_CACHE_BYTES / 4) {
           const prev = cache.get(key);
@@ -86,7 +89,6 @@ export function createVerdictRuntime(env: Env = process.env, opts: VerdictRuntim
       }
       return formatted;
     };
-    if (!key) return callUpstream(signal ?? new AbortController().signal);
     let entry = inflight.get(key);
     if (!entry) {
       const controller = new AbortController();
