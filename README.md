@@ -183,7 +183,8 @@ settings.
 ## Local benchmark results
 
 Measured on December 3, 2026 with Node.js 24.22.2 on macOS arm64, comparing
-`5d94d9e` with `32fbff4`. Live decisions used Verdict on loopback.
+`5d94d9e` with `32fbff4`. The [paired benchmark record](benchmarks/2026-12-03.md)
+includes the six live batch timings and the regex comparison method.
 
 | Workload | Before, median | After, median | Speedup |
 | --- | ---: | ---: | ---: |
@@ -215,8 +216,10 @@ typecheck and both package dry-runs passed. Separate review fixtures found that 
 local and Cloudflare providers can accept malformed response envelopes, and that the
 opt-in cache can replay an invalid answer until expiry.
 
-To run the benchmark and check local availability from a built checkout, set the URL
-to your Verdict app's listening port. This run used port `8080`.
+To benchmark **your current built checkout**, set the URL to your Verdict app’s
+listening port. The script times one live batch of eight identical calls per
+invocation; it does not compare Git revisions. `npm run test:baseline` then runs
+the live end-to-end tests against the same endpoint.
 
 ```bash
 export JEV_API_BASE_URL=http://127.0.0.1:8080/v1/decisions
