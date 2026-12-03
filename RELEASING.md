@@ -72,7 +72,8 @@ Verify:
 ```bash
 npm view @pymodel/verdict-mcp version
 npm view @pymodel/verdict-mcp-agent-tools version
-npx -y @pymodel/verdict-mcp --version
+npm install -g @pymodel/verdict-mcp@latest
+verdict-mcp --version
 ```
 
 > [!WARNING]

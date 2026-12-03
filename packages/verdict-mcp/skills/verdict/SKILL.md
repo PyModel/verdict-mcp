@@ -3,8 +3,7 @@ name: verdict
 description: Use when a judgment about text by meaning decides what an agent does next. Covers screening fetched or pasted content before it enters context, verifying claims against evidence, gating a "done" claim or reviewing a patch, finding, reranking, or classifying by meaning, comparing two passages, extracting or auditing field values, picking one bounded option, putting a calibrated probability on a proposition, and choosing between verdict-mcp and rg, regex, or plain reading.
 mcpServers:
   verdict:
-    command: npx
-    args: ["-y", "@pymodel/verdict-mcp"]
+    command: verdict-mcp
     includeTools: ["verdict_verify", "verdict_screen", "verdict_find", "verdict_rerank", "verdict_classify", "verdict_decide", "verdict_compare", "verdict_extract", "verdict_audit", "verdict_review", "verdict_gate", "verdict_noul"]
 ---
 
@@ -16,7 +15,7 @@ Verdict is an MCP server with twelve **judgment tools** on a Jev-compatible endp
 
 Exact arguments, output fields, defaults, limits, and failure modes: [`reference/tools.md`](reference/tools.md). Read a tool's block before its first call. The live tool schema in your client wins on conflict. Argument names are exact: an unknown or misspelled argument is rejected, not dropped.
 
-The frontmatter runs the published package through `npx`. From a source checkout, use `command: node` with the absolute path to `packages/verdict-mcp/dist/index.js`.
+Install the server with `npm install -g @pymodel/verdict-mcp@latest`. The MCP client launches `verdict-mcp` from its PATH. From a source checkout, use `command: node` with the absolute path to `packages/verdict-mcp/dist/index.js`.
 
 ## Check the endpoint before you rely on it
 

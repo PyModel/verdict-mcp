@@ -21,15 +21,7 @@ your agent or harness still owns policy.
 ## Install
 
 ```bash
-npx -y @pymodel/verdict-mcp@latest
-```
-
-Or install globally for instant offline startup (checks for new releases once every 24 hours in the background and prints a stderr notice when an update is available):
-
-```bash
-npm install -g @pymodel/verdict-mcp
-verdict-mcp
-verdict-mcp --upgrade
+npm install -g @pymodel/verdict-mcp@latest
 ```
 
 Requires **Node.js 22 or newer**.
@@ -49,8 +41,7 @@ and reports `pplx-decider-flash-v1.3` in every response.
 {
   "mcpServers": {
     "verdict": {
-      "command": "npx",
-      "args": ["-y", "@pymodel/verdict-mcp@latest"],
+      "command": "verdict-mcp",
       "env": {
         "JEV_API_BASE_URL": "http://127.0.0.1:8012/v1/systemone"
       }
@@ -59,7 +50,7 @@ and reports `pplx-decider-flash-v1.3` in every response.
 }
 ```
 
-Use `@pymodel/verdict-mcp@latest` with `npx` to pull new releases automatically on fresh sessions, or install globally (`npm install -g @pymodel/verdict-mcp`) and set `"command": "verdict-mcp"` for zero registry latency and offline startup (`verdict-mcp --upgrade` to update).
+If your MCP client cannot find `verdict-mcp`, set `command` to the absolute path of the installed executable. To update, rerun the install command and restart the client.
 
 The server speaks MCP over stdio by default and exposes tools named `verdict_*`.
 
@@ -144,7 +135,7 @@ differed by 1.1 s at p95, more than any shadow effect.
 ## HTTP mode
 
 ```bash
-npx -y @pymodel/verdict-mcp --http
+verdict-mcp --http
 ```
 
 The HTTP server listens on `PORT` (default `8080`) at `/mcp`, with a health check at
