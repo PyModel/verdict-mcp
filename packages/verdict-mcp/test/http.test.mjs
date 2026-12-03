@@ -1,6 +1,6 @@
 import { Agent, request } from "node:http";
 import { connect } from "node:net";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -43,6 +43,8 @@ async function listTools(url, versionNegotiation) {
     await client.close();
   }
 }
+
+describe("--http transport", { concurrency: 4 }, () => {
 
 test("--http refuses a non-loopback bind without VERDICT_MCP_AUTH_TOKEN", async () => {
   const child = spawn(process.execPath, [serverPath, "--http"], {
@@ -252,7 +254,7 @@ test("--http refuses VERDICT_MCP_PATH_TOKEN=1 without VERDICT_MCP_AUTH_TOKEN", {
 });
 
 test("--http force-closes an active request on SIGTERM", { timeout: 15_000 }, async (t) => {
-  const { url, stop, kill } = await startHttp({});
+  const { url, stop, kill } = await startHttp({ VERDICT_MCP_SHUTDOWN_GRACE_MS: "250" });
   t.after(() => kill());
   const socket = connect({ host: "127.0.0.1", port: url.port });
   t.after(() => socket.destroy());
@@ -264,7 +266,7 @@ test("--http force-closes an active request on SIGTERM", { timeout: 15_000 }, as
   const started = Date.now();
   await stop();
   const elapsed = Date.now() - started;
-  assert.ok(elapsed < 8_000, `SIGTERM took ${elapsed}ms with an active request`);
+  assert.ok(elapsed >= 200 && elapsed < 2_000, `SIGTERM took ${elapsed}ms with an active request`);
 });
 
 test("--http reports a taken port instead of crashing", { timeout: 10_000 }, async () => {
@@ -288,4 +290,6 @@ test("--http reports a taken port instead of crashing", { timeout: 10_000 }, asy
   } finally {
     await first.stop();
   }
+});
+
 });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { runHookGate } from "../examples/hook-gate-adapter.mjs";
 import {
@@ -125,6 +125,8 @@ function runHook(args, { input, env = {}, keepStdinOpen = false } = {}) {
   });
 }
 
+describe("hook-gate parallel subprocess suite", { concurrency: 4 }, () => {
+
 test("dry run needs no credentials and reports the constructed judgment", async () => {
   const result = await runHook(["--policy", "No force pushes.", "--dry-run"], { input: SAMPLE, env: {} });
   assert.equal(result.code, 0);
@@ -136,12 +138,13 @@ test("dry run needs no credentials and reports the constructed judgment", async 
 });
 
 test("usage errors are loud and never a silent allow", async () => {
-  for (const args of [[], ["--policy", "p", "--policy-file", "f"], ["--policy", "p", "--block-threshold", "0.2"], ["--policy", "p", "--block-threshold", "1.1"], ["--policy", "p", "--allow-threshold", "0.9"], ["--policy", "p", "--timeout-ms", "60001"], ["--policy", "p", "--skip", "("]]) {
-    const result = await runHook(args, { input: SAMPLE, env: {} });
-    assert.notEqual(result.code, 0, JSON.stringify(args));
+  const cases = [[], ["--policy", "p", "--policy-file", "f"], ["--policy", "p", "--block-threshold", "0.2"], ["--policy", "p", "--block-threshold", "1.1"], ["--policy", "p", "--allow-threshold", "0.9"], ["--policy", "p", "--timeout-ms", "60001"], ["--policy", "p", "--skip", "("]];
+  const results = await Promise.all(cases.map((args) => runHook(args, { input: SAMPLE, env: {} })));
+  results.forEach((result, i) => {
+    assert.notEqual(result.code, 0, JSON.stringify(cases[i]));
     assert.match(result.stderr, /hook-gate:/);
     assert.equal(result.stdout, "");
-  }
+  });
 });
 
 function pick(choiceKey, keys) {
@@ -194,18 +197,17 @@ test("end to end: a confident block denies over stdout against the mocked Jev AP
 });
 
 test("end to end: proceed and provider failures print no verdict and stay exit 0", async () => {
-  await withMockedJev("option_0", async (_requests, baseURL) => {
-    const pass = await runHook(["--policy", "No force pushes."], {
+  const [pass, down] = await Promise.all([
+    withMockedJev("option_0", async (_requests, baseURL) =>
+      runHook(["--policy", "No force pushes."], { input: SAMPLE, env: { JEV_API_BASE_URL: baseURL } }),
+    ),
+    runHook(["--policy", "No force pushes.", "--timeout-ms", "1500"], {
       input: SAMPLE,
-      env: { JEV_API_BASE_URL: baseURL },
-    });
-    assert.equal(pass.code, 0);
-    assert.equal(pass.stdout, "");
-  });
-  const down = await runHook(["--policy", "No force pushes.", "--timeout-ms", "1500"], {
-    input: SAMPLE,
-    env: { JEV_API_BASE_URL: "http://127.0.0.1:1" },
-  });
+      env: { JEV_API_BASE_URL: "http://127.0.0.1:1" },
+    }),
+  ]);
+  assert.equal(pass.code, 0);
+  assert.equal(pass.stdout, "");
   assert.equal(down.code, 0);
   assert.equal(down.stdout, "");
   assert.match(down.stderr, /no decision/);
@@ -213,53 +215,37 @@ test("end to end: proceed and provider failures print no verdict and stay exit 0
 
 test("end to end: ask_user escape asks only with explicit opt-in", async () => {
   await withMockedJev("ask_user", async (_, baseURL) => {
-    for (const enabled of [false, true]) {
-      const result = await runHook(["--policy", "p", ...(enabled ? ["--ask"] : [])], {
+    const [off, on] = await Promise.all([false, true].map((enabled) =>
+      runHook(["--policy", "p", ...(enabled ? ["--ask"] : [])], {
         input: SAMPLE, env: { JEV_API_BASE_URL: baseURL },
-      });
-      assert.equal(result.code, 0);
-      if (enabled) assert.equal(JSON.parse(result.stdout).hookSpecificOutput.permissionDecision, "ask");
-      else assert.equal(result.stdout, "");
-    }
+      }),
+    ));
+    assert.equal(off.code, 0);
+    assert.equal(off.stdout, "");
+    assert.equal(on.code, 0);
+    assert.equal(JSON.parse(on.stdout).hookSpecificOutput.permissionDecision, "ask");
   });
 });
 
 test("oversize raw input and metadata defer without credentials", async () => {
-  for (const input of ["x".repeat(32769), JSON.stringify({ tool_name: "x".repeat(7000), tool_input: {} })]) {
-    const result = await runHook(["--policy", "p"], { input });
+  const results = await Promise.all(["x".repeat(32769), JSON.stringify({ tool_name: "x".repeat(7000), tool_input: {} })].map((input) => runHook(["--policy", "p"], { input })));
+  for (const result of results) {
     assert.equal(result.code, 0);
     assert.equal(result.stdout, "");
   }
 });
 
 test("deadline covers unfinished stdin and a stalled provider", async () => {
-  const stdin = await runHook(["--policy", "p", "--timeout-ms", "100"], { input: "{", keepStdinOpen: true });
+  const [stdin, stalled] = await Promise.all([
+    runHook(["--policy", "p", "--timeout-ms", "100"], { input: "{", keepStdinOpen: true }),
+    withMockedJev("hang", async (_, baseURL) =>
+      runHook(["--policy", "p", "--timeout-ms", "400"], { input: SAMPLE, env: { JEV_API_BASE_URL: baseURL } }),
+    ),
+  ]);
   assert.equal(stdin.code, 0);
   assert.equal(stdin.stdout, "");
-  await withMockedJev("hang", async (_, baseURL) => {
-    const result = await runHook(["--policy", "p", "--timeout-ms", "1000"], {
-      input: SAMPLE, env: { JEV_API_BASE_URL: baseURL },
-    });
-    assert.equal(result.code, 0);
-    assert.equal(result.stdout, "");
-  });
-});
-
-test("native adapter accepts only valid successful denies and bounds failures", async () => {
-  const deny = JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "blocked" } });
-  const output = (text, exit = 0) => ["-e", `process.stdin.resume();process.stdin.on('end',()=>{process.stdout.write(${JSON.stringify(text)});process.exit(${exit})})`];
-  assert.equal(await runHookGate({}, output(deny)), "blocked");
-  const execPath = process.execPath;
-  try {
-    process.execPath = "/no/such/opencode-cli";
-    assert.equal(await runHookGate({}, output(deny)), "blocked");
-  } finally {
-    process.execPath = execPath;
-  }
-  for (const args of [output(deny, 1), output("bad json"), output("x".repeat(17000)), ["/no/such/script"]]) {
-    assert.equal(await runHookGate({}, args), null);
-  }
-  assert.equal(await runHookGate({}, ["-e", "setInterval(()=>{},1000)"], { timeoutMs: 100 }), null);
+  assert.equal(stalled.code, 0);
+  assert.equal(stalled.stdout, "");
 });
 
 test("cleanup kills an owned server that ignores EOF and SIGTERM within its margin", async () => {
@@ -274,9 +260,10 @@ test("cleanup kills an owned server that ignores EOF and SIGTERM within its marg
   const pid = transport.pid;
   assert.ok(pid);
   const started = Date.now();
-  const cleanup = closeTransport(transport);
+  const cleanup = closeTransport(transport, 300);
   await Promise.all([cleanup, new Promise(resolve => setTimeout(resolve, 100)).then(() => cleanup)]);
-  assert.ok(Date.now() - started < 3500);
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed >= 250 && elapsed < 1_500, `bounded cleanup took ${elapsed}ms`);
   for (let i = 0; i < 50; i++) {
     try { process.kill(pid, 0); } catch (error) {
       assert.equal(error.code, "ESRCH");
@@ -293,12 +280,34 @@ test("hook-gate --allow skips model without credentials and handles multi-byte U
     tool_name: "Bash",
     tool_input: { command: "echo 🚀日本語 café" },
   });
-  const allowed = await runHook(["--policy", "No destructive commands.", "--allow", "^Bash echo "], { input: utf8Sample });
+  const [allowed, dry] = await Promise.all([
+    runHook(["--policy", "No destructive commands.", "--allow", "^Bash echo "], { input: utf8Sample }),
+    runHook(["--policy", "No destructive commands.", "--dry-run"], { input: utf8Sample }),
+  ]);
   assert.equal(allowed.code, 0);
   assert.equal(allowed.stdout, "");
   assert.match(allowed.stderr, /matches --allow/);
-  const dry = await runHook(["--policy", "No destructive commands.", "--dry-run"], { input: utf8Sample });
   assert.equal(dry.code, 0);
   const parsed = JSON.parse(dry.stdout);
   assert.equal(parsed.decide_arguments.evidence.includes("echo 🚀日本語 café"), true);
+});
+
+});
+
+test("native adapter accepts only valid successful denies and bounds failures", async () => {
+  const deny = JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "blocked" } });
+  const output = (text, exit = 0) => ["-e", `process.stdin.resume();process.stdin.on('end',()=>{process.stdout.write(${JSON.stringify(text)});process.exit(${exit})})`];
+  assert.equal(await runHookGate({}, output(deny)), "blocked");
+  const execPath = process.execPath;
+  try {
+    process.execPath = "/no/such/opencode-cli";
+    assert.equal(await runHookGate({}, output(deny)), "blocked");
+  } finally {
+    process.execPath = execPath;
+  }
+  const outcomes = await Promise.all([
+    ...[output(deny, 1), output("bad json"), output("x".repeat(17000)), ["/no/such/script"]].map((args) => runHookGate({}, args)),
+    runHookGate({}, ["-e", "setInterval(()=>{},1000)"], { timeoutMs: 100 }),
+  ]);
+  for (const out of outcomes) assert.equal(out, null);
 });

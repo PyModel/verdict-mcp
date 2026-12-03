@@ -15,6 +15,7 @@ import {
   readScore,
   resolveTransport,
 } from "../dist/index.js";
+import { adaptVercelAnswers } from "../dist/transports/vercel.js";
 
 function makeRng(seed) {
   let s = seed >>> 0;
@@ -375,4 +376,27 @@ test("property [CE-10 / S5 + F3]: OpenRouter, Cloudflare, and Vercel propagate 4
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test("property [CE-21]: adaptVercelAnswers rejects non-object confidence metadata and prototype properties", () => {
+  const rng = makeRng(909);
+  const badConfValues = ["corrupt", "0.95", 123, true, false, null, undefined, [0.9, 0.8], Object.create({ "0": 0.99, q: 0.88 })];
+  const ids = ["0", "1", "q", "constructor", "toString"];
+  for (let trial = 0; trial < 200; trial++) {
+    const bad = badConfValues[trial % badConfValues.length];
+    const id = ids[randInt(rng, 0, ids.length - 1)];
+    const answers = Object.assign(Object.create(null), {
+      [id]: trial % 2 === 0
+        ? { type: "choice", choice: "a", probabilities: { a: 0.9, b: 0.1 } }
+        : { type: "score", score: 2, probabilities: { "0": 0.05, "1": 0.05, "2": 0.9 } },
+    });
+    const adapted = adaptVercelAnswers(answers, { typesafe: { confidence: bad } });
+    assert.equal(adapted[id].confidence, null, `trial ${trial} leaked confidence ${String(adapted[id].confidence)}`);
+  }
+  const good = adaptVercelAnswers(
+    { "0": { type: "choice", choice: "a", probabilities: { a: 0.9, b: 0.1 } }, q: { type: "score", score: 1, probabilities: { "0": 0.1, "1": 0.8, "2": 0.1 } } },
+    { typesafe: { confidence: { "0": 0.91, q: 0.77 } } },
+  );
+  assert.equal(good["0"].confidence, 0.91);
+  assert.equal(good.q.confidence, 0.77);
 });
