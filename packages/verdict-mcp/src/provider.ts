@@ -21,6 +21,43 @@ const ENV_KEYS = [
   "AI_GATEWAY_API_KEY", "JEV_VERCEL_ZERO_DATA_RETENTION",
 ] as const;
 
+export const VERDICT_APP_URL = "https://github.com/PyModel/verdict";
+export const VERDICT_SETUP_HINT = `Tell the user they must download and run the Verdict app (${VERDICT_APP_URL}) with a local decider model (for example Decider Flash v1.3) and point JEV_API_BASE_URL at its running endpoint (such as http://127.0.0.1:8012/v1/systemone or /v1/decisions) so verdict-mcp can work properly.`;
+
+const UNREACHABLE_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EHOSTUNREACH", "EAI_AGAIN", "ECONNRESET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_SOCKET"]);
+
+function causeCodeOf(error: unknown): string | undefined {
+  const cause = isRecord(error) && isRecord(error.cause) ? error.cause : null;
+  if (!cause) return undefined;
+  if (typeof cause.code === "string") return cause.code;
+  if (Array.isArray(cause.errors)) {
+    for (const item of cause.errors) if (isRecord(item) && typeof item.code === "string") return item.code;
+  }
+  return undefined;
+}
+
+function formatLocalSetupError(error: unknown, isLocal: boolean, aborted: boolean): Error {
+  if (!(error instanceof Error)) return new Error(String(error));
+  if (aborted) return error;
+  if (error.message.includes("JEV_API_BASE_URL is not set")) {
+    return Object.assign(new Error(`${error.message} ${VERDICT_SETUP_HINT}`), { code: "verdict_not_configured" });
+  }
+  if (!isLocal) return error;
+  const status = isRecord(error) && typeof error.status === "number" ? error.status : undefined;
+  if (status === 503) {
+    return Object.assign(new Error(`Jev endpoint 503: the local Verdict server is unavailable or has no decider model loaded. ${VERDICT_SETUP_HINT}`), { status: 503, code: "verdict_unavailable" });
+  }
+  if (status === 404) {
+    return Object.assign(new Error(`Jev endpoint 404: the local endpoint did not serve the decisions route. ${VERDICT_SETUP_HINT}`), { status: 404, code: "verdict_not_found" });
+  }
+  if (status !== undefined || error.message.startsWith("Jev ") || error.message.startsWith("Response exceeded")) return error;
+  const code = causeCodeOf(error);
+  if ((code && UNREACHABLE_CODES.has(code)) || error.message === "fetch failed" || /ECONNREFUSED|ENOTFOUND|EHOSTUNREACH/i.test(error.message)) {
+    return Object.assign(new Error(`Could not reach the local Verdict endpoint${code ? ` (${code})` : ""}. ${VERDICT_SETUP_HINT}`), { code: "verdict_unreachable" });
+  }
+  return error;
+}
+
 const MAX_CACHE_ENTRIES = 256, MAX_CACHE_BYTES = 8 * 1024 * 1024;
 const envSig = (env: Env) => ENV_KEYS.map((k) => `${k}=${env[k] ?? ""}`).join("\0");
 const hashKey = (sig: string, model: string, mode: string | undefined, state: unknown, questions: Record<string, unknown>, images: readonly string[]) => {
@@ -56,7 +93,8 @@ export function createVerdictRuntime(env: Env = process.env, opts: VerdictRuntim
 
   const execute = async (state: unknown, questions: Record<string, unknown>, signal: AbortSignal | undefined, images: readonly string[] = [], client?: string, mode?: "isolated"): Promise<JevReply> => {
     if (signal?.aborted) throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
-    const { transport, sig } = getTransport();
+    let transport: JevTransport, sig: string;
+    try { ({ transport, sig } = getTransport()); } catch (e) { throw formatLocalSetupError(e, true, false); }
     const unsupported = imageSupportError(transport, images);
     if (unsupported) throw new Error(unsupported);
     const key = hashKey(sig, model, mode, state, questions, images);
@@ -69,7 +107,12 @@ export function createVerdictRuntime(env: Env = process.env, opts: VerdictRuntim
       if (hit) { cacheBytes -= hit.bytes; cache.delete(key); }
     }
     const callUpstream = async (upstreamSignal: AbortSignal): Promise<JevReply> => {
-      const reply = await transport.ask({ state, questions, model, signal: upstreamSignal, ...(images.length ? { images } : {}), ...(client ? { client } : {}), ...(mode ? { mode } : {}) });
+      let reply;
+      try {
+        reply = await transport.ask({ state, questions, model, signal: upstreamSignal, ...(images.length ? { images } : {}), ...(client ? { client } : {}), ...(mode ? { mode } : {}) });
+      } catch (e) {
+        throw formatLocalSetupError(e, transport.name === "local", upstreamSignal.aborted);
+      }
       if (!isRecord(reply.answers)) throw new Error(`Jev provider ${transport.name} returned a response without an answers object`);
       const formatted: JevReply = { answers: reply.answers, usage: typeof reply.mode === "string" ? { ...reply.usage, mode: reply.mode } : reply.usage, provider: transport.name, model: reply.model };
       if (cacheTtlMs > 0) {

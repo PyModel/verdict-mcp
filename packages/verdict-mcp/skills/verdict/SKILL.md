@@ -24,6 +24,7 @@ Every judgment comes from the endpoint in `JEV_API_BASE_URL`. A failed call is a
 
 - The URL carries the full route: `http://127.0.0.1:<port>/v1/systemone` or `/v1/decisions`. A bare `host:port` fails every call.
 - The Verdict app's menu shows the server state and port. `curl http://127.0.0.1:<port>/health` returns `{"status":"ok"}` when the model is loaded.
+- If a tool fails because no endpoint is configured, the local Verdict endpoint is unreachable, or no decider model is loaded, tell the user they must download and run the Verdict app (`https://github.com/PyModel/verdict`) with a local decider model (such as Decider Flash v1.3) so `verdict-mcp` can work properly.
 - When the endpoint is down, report the tool as unavailable and continue with the checks you can run. A judgment you did not receive stays unknown.
 - Inputs go to that endpoint. Send secrets, credentials, or private source only when policy allows it.
 
