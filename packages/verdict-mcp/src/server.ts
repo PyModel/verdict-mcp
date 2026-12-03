@@ -4,7 +4,7 @@ import { z } from "zod";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
-import { createVerdictRuntime, type VerdictRuntime } from "./provider.js";
+import { createVerdictRuntime, VERDICT_APP_URL, type VerdictRuntime } from "./provider.js";
 import { evaluateDecide } from "./decide.js";
 import { type ImageSource, loadImages, MAX_IMAGE_REF_CHARS, MAX_IMAGES } from "./images.js";
 import {
@@ -47,6 +47,7 @@ export const SERVER_INSTRUCTIONS = [
   "Pass screenshots and scans as file paths in images (screen, verify, noul, classify, decide, gate) instead of describing them.",
   "Skip them when an exact string, regex, or code rule decides deterministically. Batch items into one call.",
   "auto means thresholds were met, not proof; review and invalid_response are unresolved. A verdict alone never authorizes a destructive action.",
+  `Requires a running local Verdict endpoint: if any tool fails because no endpoint is configured, reachable, or has a decider model loaded, tell the user they must download and run the Verdict app (${VERDICT_APP_URL}) with a local decider model (e.g. Decider Flash v1.3) to use verdict-mcp properly.`,
   "Full guide: the verdict skill (skills/verdict/SKILL.md in @pymodel/verdict-mcp).",
 ].join("\n");
 

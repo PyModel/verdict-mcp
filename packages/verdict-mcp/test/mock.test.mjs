@@ -87,6 +87,9 @@ test("initialize sends instructions naming every tool, and the skill lists the s
     const skill = readFileSync(fileURLToPath(new URL("../skills/verdict/SKILL.md", import.meta.url)), "utf8");
     const includeTools = JSON.parse(skill.match(/includeTools: (\[.*\])/)[1]).sort();
     assert.ok(instructions.length > 0 && instructions.length < 2000, `instructions length ${instructions.length}`);
+    assert.match(instructions, /download and run the Verdict app/);
+    assert.match(instructions, /local decider model/);
+    assert.match(instructions, /https:\/\/github\.com\/PyModel\/verdict/);
     assert.deepEqual(includeTools, names);
     for (const name of names) {
       assert.match(instructions, new RegExp(`\\b${name}\\b`), `instructions omit ${name}`);
@@ -734,10 +737,58 @@ test("reports missing configuration before making a request", async () => {
       assert.equal(result.isError, true);
       assert.match(result.content[0].text, /JEV_API_BASE_URL is not set/);
       assert.match(result.content[0].text, /local Jev-compatible endpoint/);
+      assert.match(result.content[0].text, /download and run the Verdict app/);
+      assert.match(result.content[0].text, /local decider model/);
       assert.equal(requests.length, 0);
     },
     { JEV_API_KEY: "", JEV_API_BASE_URL: "" },
   );
+});
+
+test("unreachable local endpoint, 503 no-model, and 404 route errors guide the agent to tell the user to install Verdict and a local decider model", async () => {
+  const closed = createServer();
+  await new Promise((r) => closed.listen(0, "127.0.0.1", r));
+  const deadPort = closed.address().port;
+  await new Promise((r) => closed.close(r));
+
+  await withMock(
+    {},
+    async (client) => {
+      const unreachable = await client.callTool({
+        name: "verdict_noul",
+        arguments: { propositions: ["2 + 2 = 4"] },
+      });
+      assert.equal(unreachable.isError, true);
+      assert.match(unreachable.content[0].text, /Could not reach the local Verdict endpoint/);
+      assert.match(unreachable.content[0].text, /Tell the user they must download and run the Verdict app/);
+      assert.match(unreachable.content[0].text, /local decider model/);
+      assert.match(unreachable.content[0].text, /https:\/\/github\.com\/PyModel\/verdict/);
+      assert.equal(unreachable.content[0].text.includes("secret-should-not-leak"), false);
+    },
+    { JEV_API_KEY: "secret-should-not-leak", JEV_API_BASE_URL: `http://127.0.0.1:${deadPort}/v1/decisions` },
+  );
+
+  for (const [status, pattern] of [
+    [503, /Jev endpoint 503: the local Verdict server is unavailable or has no decider model loaded/],
+    [404, /Jev endpoint 404: the local endpoint did not serve the decisions route/],
+  ]) {
+    await withMock(
+      {},
+      async (client) => {
+        const res = await client.callTool({
+          name: "verdict_noul",
+          arguments: { propositions: ["2 + 2 = 4"] },
+        });
+        assert.equal(res.isError, true);
+        assert.match(res.content[0].text, pattern);
+        assert.match(res.content[0].text, /Tell the user they must download and run the Verdict app/);
+        assert.match(res.content[0].text, /local decider model/);
+        assert.equal(res.content[0].text.includes("INTERNAL_SECRET_BODY"), false);
+      },
+      (port) => localEnv(port, { VERDICT_MCP_MAX_ATTEMPTS: "1" }),
+      { status, raw: JSON.stringify({ error: "INTERNAL_SECRET_BODY" }) },
+    );
+  }
 });
 
 test("rejects a non-HTTP endpoint before making a request", async () => {
