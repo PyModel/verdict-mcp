@@ -23,41 +23,43 @@ jobs:
       server: ${{ steps.release.outputs.release_created }}
       server-tag: ${{ steps.release.outputs.tag_name }}
       tools: ${{ steps.release.outputs['packages/verdict-mcp-agent-tools--release_created'] }}
-      pr-branch: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}
+      prs-created: ${{ steps.release.outputs.prs_created }}
+      prs: ${{ steps.release.outputs.prs }}
     steps:
       - id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
 
   sync-release-pr:
     needs: release-please
-    if: needs.release-please.outputs.pr-branch != ''
+    if: needs.release-please.outputs.prs-created == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       actions: write
       contents: write
-    env:
-      BRANCH: ${{ needs.release-please.outputs.pr-branch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.release-please.outputs.pr-branch }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - name: Sync the server's version and transport range
-        run: node scripts/sync-workspace-versions.mjs
-      - name: Push the synced files and run ci on the release pull request
+      - name: Sync workspace versions and trigger CI on each release pull request
         env:
           GH_TOKEN: ${{ github.token }}
+          PRS_JSON: ${{ needs.release-please.outputs.prs }}
         run: |
-          if ! git diff --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -am "chore: sync workspace versions for the release"
-            git push origin "HEAD:$BRANCH"
-          fi
-          gh workflow run ci.yml --ref "$BRANCH" --repo "$GITHUB_REPOSITORY"
+          branches=$(node -e 'const prs = JSON.parse(process.env.PRS_JSON || "[]"); for (const b of new Set(prs.map((p) => p?.headBranchName).filter(Boolean))) console.log(b);')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for BRANCH in $branches; do
+            git fetch origin "$BRANCH"
+            git checkout -B "$BRANCH" "origin/$BRANCH"
+            node scripts/sync-workspace-versions.mjs
+            if ! git diff --quiet; then
+              git commit -am "chore: sync workspace versions for the release"
+              git push origin "HEAD:$BRANCH"
+            fi
+            gh workflow run ci.yml --ref "$BRANCH" --repo "$GITHUB_REPOSITORY"
+          done
 
   publish:
     needs: release-please
