@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/PyModel/verdict-mcp/compare/agent-tools-v0.4.0...agent-tools-v0.4.1) (2026-12-03)
+
+
+### Performance Improvements
+
+* optimize MCP latency, harden validators, and add invariant properties ([#22](https://github.com/PyModel/verdict-mcp/issues/22)) ([81f2b15](https://github.com/PyModel/verdict-mcp/commit/81f2b157998fd2c78753b7bb3aefc2cc1c47c188))
+
 ## [0.4.0](https://github.com/PyModel/verdict-mcp/compare/agent-tools-v0.3.0...agent-tools-v0.4.0) (2026-12-02)
 
 
