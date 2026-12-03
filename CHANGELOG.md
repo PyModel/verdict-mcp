@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0](https://github.com/PyModel/verdict-mcp/compare/v0.5.0...v0.6.0) (2026-12-03)
+
+
+### Performance Improvements
+
+* optimize MCP latency, harden validators, and add invariant properties ([#22](https://github.com/PyModel/verdict-mcp/issues/22)) ([81f2b15](https://github.com/PyModel/verdict-mcp/commit/81f2b157998fd2c78753b7bb3aefc2cc1c47c188))
+
 ## [0.5.0](https://github.com/PyModel/verdict-mcp/compare/v0.4.0...v0.5.0) (2026-12-02)
 
 
