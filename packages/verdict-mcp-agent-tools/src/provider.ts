@@ -73,19 +73,9 @@ export async function ask(input: JevTransportInput, config: AskConfig = {}): Pro
   const validated: [string, JevAnswer][] = [];
   for (const id of ids) {
     const ans = answers[id], keys = optionKeys.get(id);
-    if (!keys) {
-      const r = checkNoul(ans);
-      if (!r.ok) return fail(id, r.code, r.reason);
-      validated.push([id, { type: "noul", noul: r.noul }]);
-    } else if ((input.questions[id] as Record<string, unknown>).type === "choice") {
-      const r = checkChoice(ans, keys);
-      if (!r.ok) return fail(id, r.code, r.reason);
-      validated.push([id, { type: "choice", choice: r.choice, probabilities: r.probabilities, confidence: r.confidence }]);
-    } else {
-      const r = checkScore(ans, keys, { requireDistribution: true });
-      if (!r.ok) return fail(id, r.code, r.reason);
-      validated.push([id, { type: "score", score: r.score, probabilities: r.probabilities as Record<string, number>, confidence: r.confidence }]);
-    }
+    const r = !keys ? checkNoul(ans) : (input.questions[id] as Record<string, unknown>).type === "choice" ? checkChoice(ans, keys) : checkScore(ans, keys, { requireDistribution: true });
+    if (!r.ok) return fail(id, r.code, r.reason);
+    validated.push([id, "noul" in r ? { type: "noul", noul: r.noul } : "choice" in r ? { type: "choice", choice: r.choice, probabilities: r.probabilities, confidence: r.confidence } : { type: "score", score: r.score, probabilities: r.probabilities as Record<string, number>, confidence: r.confidence }]);
   }
   if (!isRecord(reply.usage) || !Number.isSafeInteger(reply.usage.input_tokens) || (reply.usage.input_tokens as number) < 0 || !Number.isSafeInteger(reply.usage.output_tokens) || (reply.usage.output_tokens as number) < 0) {
     return fail("<response>", "invalid_usage", "usage counters must be non-negative safe integers");

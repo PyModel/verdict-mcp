@@ -106,6 +106,11 @@ export async function fetchBounded(url: string, init: Omit<RequestInit, "signal"
   } finally { deadline.dispose(); }
 }
 
+export async function postJson(url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal, netErr: string, opts?: FetchResilientOptions) {
+  try { return await fetchBounded(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) }, signal, opts); }
+  catch { if (signal.aborted) throw signal.reason; throw new Error(netErr); }
+}
+
 export function readUsage(usage: unknown, label: string, keys: readonly [string, string] = ["input_tokens", "output_tokens"]): { input_tokens: number; output_tokens: number } {
   if (usage !== undefined && !isRecord(usage)) throw new Error(`${label} invalid usage (response omitted)`);
   const rec = usage as Record<string, unknown> | undefined;

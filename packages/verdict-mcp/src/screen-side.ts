@@ -55,10 +55,8 @@ export class ShadowRunner {
 
   constructor(private readonly deps: ShadowDeps) {
     this.now = deps.now ?? (() => performance.now());
-    this.timeoutMs = deps.timeoutMs ?? 600_000;
-    this.maxQueue = deps.maxQueue ?? 8;
-    this.quietMs = deps.quietMs ?? SHADOW_QUIET_MS;
-    this.recheckMs = deps.recheckMs ?? 250;
+    this.timeoutMs = deps.timeoutMs ?? 600_000; this.maxQueue = deps.maxQueue ?? 8;
+    this.quietMs = deps.quietMs ?? SHADOW_QUIET_MS; this.recheckMs = deps.recheckMs ?? 250;
   }
 
   async foregroundCall<T>(call: () => Promise<T>): Promise<T> {
@@ -107,12 +105,7 @@ export class ShadowRunner {
   }
 
   private record(job: ShadowJob, status: ShadowScore["status"], queueMs: number, latencyMs: number | null, extra: Partial<ShadowScore> = {}): ShadowScore {
-    return {
-      kind: "shadow", screen_id: job.screenId, status, arm: SIDE_ARM.id, tau: SIDE_ARM.tau, s: null,
-      base_action: job.baseAction, would_be_action: null, injection_base: job.injectionBase, injection_bundle: null,
-      side: null, model: null, mode: null, error: null, queue_ms: Math.round(queueMs),
-      latency_ms: latencyMs === null ? null : Math.round(latencyMs), ...extra,
-    };
+    return { kind: "shadow", screen_id: job.screenId, status, arm: SIDE_ARM.id, tau: SIDE_ARM.tau, s: null, base_action: job.baseAction, would_be_action: null, injection_base: job.injectionBase, injection_bundle: null, side: null, model: null, mode: null, error: null, queue_ms: Math.round(queueMs), latency_ms: latencyMs === null ? null : Math.round(latencyMs), ...extra };
   }
 
   private async run(job: ShadowJob & { queuedAt: number }): Promise<void> {
@@ -133,10 +126,7 @@ export class ShadowRunner {
       }
       if (meta.mode !== "isolated") score = this.record(job, "not_isolated", queueMs, latency, meta);
       else if (!complete) score = this.record(job, "invalid_response", queueMs, latency, meta);
-      else {
-        const s = sideScore(read), { injection, ...side } = read;
-        score = this.record(job, "ok", queueMs, latency, { ...meta, s, would_be_action: shadowAction(job.baseAction, s), injection_bundle: injection, side });
-      }
+      else { const s = sideScore(read), { injection, ...side } = read; score = this.record(job, "ok", queueMs, latency, { ...meta, s, would_be_action: shadowAction(job.baseAction, s), injection_bundle: injection, side }); }
     } catch (error) {
       score = this.record(job, "error", queueMs, this.now() - started, { error: controller.signal.aborted ? "timeout" : (error as Error).name });
     } finally { clearTimeout(timer); }

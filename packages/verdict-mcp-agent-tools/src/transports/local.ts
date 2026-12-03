@@ -39,15 +39,7 @@ export const local: BuiltinDriver = {
         const caller = clientOverride ?? clientName(client);
         if (caller) headers["X-Verdict-Client"] = caller;
         const effectiveMode = requestMode ?? mode;
-        const { response, text } = await fetchBounded(
-          url,
-          { method: "POST", headers, body: JSON.stringify({ model, state, questions, ...(images?.length ? { images } : {}), ...(effectiveMode ? { mode: effectiveMode } : {}) }) },
-          signal,
-          {
-            maxAttempts, baseDelayMs: 500, maxDelayMs: 4_000, jitter: "half", timeoutMs, readRetryableBody: true,
-            inspectErrorBody: (p) => { const tl = readInputTooLarge(p); return tl ? Object.assign(new Error(inputTooLargeMessage(tl)), { code: "input_too_large" }) : null; },
-          },
-        );
+        const { response, text } = await fetchBounded(url, { method: "POST", headers, body: JSON.stringify({ model, state, questions, ...(images?.length ? { images } : {}), ...(effectiveMode ? { mode: effectiveMode } : {}) }) }, signal, { maxAttempts, baseDelayMs: 500, maxDelayMs: 4_000, jitter: "half", timeoutMs, readRetryableBody: true, inspectErrorBody: (p) => { const tl = readInputTooLarge(p); return tl ? Object.assign(new Error(inputTooLargeMessage(tl)), { code: "input_too_large" }) : null; } });
         if (response.status === 501 && images?.length) throw Object.assign(new Error(IMAGES_UNSUPPORTED), { status: 501, code: "images_unsupported" });
         if (!response.ok) throw Object.assign(new Error(`Jev endpoint ${response.status}`), { status: response.status });
         const body = parseJsonSafe(text);
