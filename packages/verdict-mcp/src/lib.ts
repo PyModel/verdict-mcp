@@ -209,6 +209,24 @@ async function runOnWorker(document: string, specs: RegexSpec[], signal?: AbortS
   });
 }
 
+async function runBatchSlice(document: string, unique: readonly RegexSpec[], indices: number[], out: RegexResult[], signal?: AbortSignal): Promise<void> {
+  let pending = indices;
+  while (pending.length > 0) {
+    if (signal?.aborted) { for (const i of pending) out[i] = { ...ABORTED_RESULT }; return; }
+    const outcome = await runOnWorker(document, pending.map((i) => unique[i]), signal);
+    if (outcome.aborted) { for (const i of pending) out[i] = { ...ABORTED_RESULT }; return; }
+    if (outcome.results) { for (let k = 0; k < pending.length; k++) out[pending[k]] = outcome.results[k]; return; }
+    if (outcome.timedOutAt !== undefined) {
+      const bad = Math.min(outcome.timedOutAt, pending.length - 1);
+      out[pending[bad]] = { ...TIMEOUT_RESULT };
+      pending = pending.filter((_, k) => k !== bad);
+      continue;
+    }
+    for (const i of pending) out[i] = { candidates: [], truncated: false, tooLong: 0, error: outcome.error ?? "regex worker failed" };
+    return;
+  }
+}
+
 export async function runRegexBatch(document: string, specs: readonly RegexSpec[], signal?: AbortSignal): Promise<RegexResult[]> {
   if (!specs.length) return [];
   if (signal?.aborted) return specs.map(() => ({ ...ABORTED_RESULT }));
@@ -220,20 +238,15 @@ export async function runRegexBatch(document: string, specs: readonly RegexSpec[
     mapping.push(idx);
   }
   const uniqueResults = new Array<RegexResult>(unique.length);
-  let pending = unique.map((_, i) => i);
-  while (pending.length > 0) {
-    if (signal?.aborted) { for (const i of pending) uniqueResults[i] = { ...ABORTED_RESULT }; break; }
-    const outcome = await runOnWorker(document, pending.map((i) => unique[i]), signal);
-    if (outcome.aborted) { for (const i of pending) uniqueResults[i] = { ...ABORTED_RESULT }; break; }
-    if (outcome.results) { for (let k = 0; k < pending.length; k++) uniqueResults[pending[k]] = outcome.results[k]; break; }
-    if (outcome.timedOutAt !== undefined) {
-      const bad = Math.min(outcome.timedOutAt, pending.length - 1);
-      uniqueResults[pending[bad]] = { ...TIMEOUT_RESULT };
-      pending = pending.filter((_, k) => k !== bad);
-      continue;
-    }
-    for (const i of pending) uniqueResults[i] = { candidates: [], truncated: false, tooLong: 0, error: outcome.error ?? "regex worker failed" };
-    break;
+  const allIndices = unique.map((_, i) => i);
+  const shards = unique.length >= 8 && document.length >= 8_000 && MAX_REGEX_WORKERS > 1 ? Math.min(MAX_REGEX_WORKERS, Math.ceil(unique.length / 4)) : 1;
+  if (shards === 1) {
+    await runBatchSlice(document, unique, allIndices, uniqueResults, signal);
+  } else {
+    const size = Math.ceil(allIndices.length / shards);
+    const jobs: Promise<void>[] = [];
+    for (let s = 0; s < allIndices.length; s += size) jobs.push(runBatchSlice(document, unique, allIndices.slice(s, s + size), uniqueResults, signal));
+    await Promise.all(jobs);
   }
   return mapping.map((idx) => ({ ...uniqueResults[idx], candidates: [...uniqueResults[idx].candidates] }));
 }
