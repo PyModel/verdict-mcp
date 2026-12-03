@@ -8,7 +8,6 @@ export const MAX_IMAGE_REF_CHARS = Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 64;
 const MIME_TYPES = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp" } as const;
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const DATA_PREFIX = /^data:(image\/(?:png|jpeg|webp));base64,/;
-const BASE64_BODY = /^[A-Za-z0-9+/]+={0,2}$/;
 
 export class ImageInputError extends Error {}
 export interface ImageSource { readFilePaths: boolean }
@@ -27,12 +26,14 @@ function validateDataUrl(url: string, index: number): { url: string; byteLength:
   if (!prefix) throw new ImageInputError(`images[${index}] must be a base64 PNG, JPEG or WebP data URL`);
   const b64 = url.slice(prefix[0].length);
   const pad = b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0;
-  if (!b64.length || b64.length % 4 === 1 || (pad > 0 && b64.length % 4 !== 0) || !BASE64_BODY.test(b64)) {
+  if (!b64.length || b64.length % 4 === 1 || (pad > 0 && b64.length % 4 !== 0) || b64.indexOf("-") >= 0 || b64.indexOf("_") >= 0 || b64.indexOf("=") !== (pad ? b64.length - pad : -1)) {
     throw new ImageInputError(`images[${index}] must be a base64 PNG, JPEG or WebP data URL`);
   }
   const byteLength = Math.floor((b64.length * 3) / 4) - pad;
   if (byteLength > MAX_IMAGE_BYTES) throw tooLarge(index);
-  const format = formatOf(Buffer.from(b64.slice(0, 16), "base64"));
+  const decoded = Buffer.from(b64, "base64");
+  if (decoded.length !== byteLength) throw new ImageInputError(`images[${index}] must be a base64 PNG, JPEG or WebP data URL`);
+  const format = formatOf(decoded);
   if (format === null || MIME_TYPES[format] !== prefix[1]) throw new ImageInputError(`images[${index}] does not hold the ${prefix[1]} image its data URL declares`);
   const rem = b64.length % 4;
   return { url: rem === 0 ? url : `${url}${"=".repeat(4 - rem)}`, byteLength };
