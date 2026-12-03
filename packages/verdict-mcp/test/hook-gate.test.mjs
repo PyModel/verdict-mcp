@@ -286,3 +286,19 @@ test("cleanup kills an owned server that ignores EOF and SIGTERM within its marg
   }
   assert.fail("server survived bounded cleanup");
 });
+
+test("hook-gate --allow skips model without credentials and handles multi-byte UTF-8 stdin", async () => {
+  const utf8Sample = JSON.stringify({
+    hook_event_name: "PreToolUse",
+    tool_name: "Bash",
+    tool_input: { command: "echo 🚀日本語 café" },
+  });
+  const allowed = await runHook(["--policy", "No destructive commands.", "--allow", "^Bash echo "], { input: utf8Sample });
+  assert.equal(allowed.code, 0);
+  assert.equal(allowed.stdout, "");
+  assert.match(allowed.stderr, /matches --allow/);
+  const dry = await runHook(["--policy", "No destructive commands.", "--dry-run"], { input: utf8Sample });
+  assert.equal(dry.code, 0);
+  const parsed = JSON.parse(dry.stdout);
+  assert.equal(parsed.decide_arguments.evidence.includes("echo 🚀日本語 café"), true);
+});

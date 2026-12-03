@@ -1,7 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { Client } from "@modelcontextprotocol/client";
-import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { pathToFileURL } from "node:url";
 
 export const DEFAULT_BLOCK_THRESHOLD = 0.85;
 export const DEFAULT_TIMEOUT_MS = 15_000;
@@ -22,11 +20,7 @@ export const CANDIDATES = [
 
 export function parseHookPayload(raw) {
   let payload;
-  try {
-    payload = JSON.parse(raw);
-  } catch {
-    throw new Error("Hook stdin is not valid JSON");
-  }
+  try { payload = JSON.parse(raw); } catch { throw new Error("Hook stdin is not valid JSON"); }
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Hook stdin is not a JSON object");
   const { tool_name, tool_input, cwd, hook_event_name } = payload;
   if (typeof tool_name !== "string" || !tool_name.trim()) throw new Error("Hook payload is missing a non-empty tool_name");
@@ -46,7 +40,7 @@ export function payloadText({ toolName, toolInput }) {
   return `${toolName} ${values}`.trim();
 }
 
-export function routeLocally(payload, { skip } = {}) {
+export function routeLocally(payload, { skip, allow } = {}) {
   const serialized = JSON.stringify(payload.toolInput);
   if (serialized.length > MAX_TOOL_INPUT_CHARS) {
     return { judge: false, reason: `tool_input is ${serialized.length} characters (over ${MAX_TOOL_INPUT_CHARS}); deferring to the harness permission flow` };
@@ -54,7 +48,11 @@ export function routeLocally(payload, { skip } = {}) {
   if (buildDecision(payload, "").evidence.length > MAX_EVIDENCE_CHARS) {
     return { judge: false, reason: "tool metadata exceeds the evidence budget; deferring to the harness permission flow" };
   }
-  if (skip && skip.test(payloadText(payload))) {
+  const text = payloadText(payload);
+  if (allow && allow.test(text)) {
+    return { judge: false, reason: "matches --allow; allowing without model call" };
+  }
+  if (skip && skip.test(text)) {
     return { judge: false, reason: "matches --skip; deferring to the harness permission flow" };
   }
   return { judge: true, reason: "" };
@@ -116,7 +114,7 @@ export async function judge(callTool, payload, options) {
 }
 
 function parseArgs(argv) {
-  const options = { policy: null, policyFile: null, blockThreshold: DEFAULT_BLOCK_THRESHOLD, askEnabled: false, skip: null, timeoutMs: DEFAULT_TIMEOUT_MS, dryRun: false };
+  const options = { policy: null, policyFile: null, blockThreshold: DEFAULT_BLOCK_THRESHOLD, askEnabled: false, skip: null, allow: null, timeoutMs: DEFAULT_TIMEOUT_MS, dryRun: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => {
@@ -128,23 +126,20 @@ function parseArgs(argv) {
     else if (arg === "--block-threshold") options.blockThreshold = Number(next());
     else if (arg === "--ask") options.askEnabled = true;
     else if (arg === "--skip") options.skip = next();
+    else if (arg === "--allow") options.allow = next();
     else if (arg === "--timeout-ms") options.timeoutMs = Number(next());
     else if (arg === "--dry-run") options.dryRun = true;
     else throw new Error(`Unknown argument: ${arg}`);
   }
-  if (Boolean(options.policy) === Boolean(options.policyFile)) {
-    throw new Error("Pass exactly one of --policy or --policy-file");
-  }
+  if (Boolean(options.policy) === Boolean(options.policyFile)) throw new Error("Pass exactly one of --policy or --policy-file");
   for (const [name, value] of [["--block-threshold", options.blockThreshold], ["--timeout-ms", options.timeoutMs]]) {
     if (!Number.isFinite(value) || value <= 0) throw new Error(`${name} must be a positive number`);
   }
   if (options.blockThreshold < 0.5 || options.blockThreshold > 1) throw new Error("--block-threshold must be between 0.5 and 1");
   if (!Number.isInteger(options.timeoutMs) || options.timeoutMs > 60_000) throw new Error("--timeout-ms must be an integer between 1 and 60000");
-  if (options.skip) {
-    try {
-      options.skip = new RegExp(options.skip);
-    } catch {
-      throw new Error("--skip is not a valid regular expression");
+  for (const [flag, key] of [["--skip", "skip"], ["--allow", "allow"]]) {
+    if (options[key]) {
+      try { options[key] = new RegExp(options[key]); } catch { throw new Error(`${flag} is not a valid regular expression`); }
     }
   }
   return options;
@@ -153,27 +148,31 @@ function parseArgs(argv) {
 export async function closeTransport(transport) {
   if (!transport) return;
   const pid = transport.pid;
-  const kill = () => {
-    if (pid) {
-      try { process.kill(pid, "SIGKILL"); } catch {}
-    }
-  };
+  const kill = () => { if (pid) { try { process.kill(pid, "SIGKILL"); } catch {} } };
   let timer;
-  const deadline = new Promise((resolve) => {
-    timer = setTimeout(() => { kill(); resolve(); }, 2_500);
-  });
-  try {
-    await Promise.race([transport.close(), deadline]);
-  } catch { kill(); }
+  const deadline = new Promise((resolve) => { timer = setTimeout(() => { kill(); resolve(); }, 2_500); });
+  try { await Promise.race([transport.close(), deadline]); } catch { kill(); }
   finally { clearTimeout(timer); }
+}
+
+export async function readStdinBounded(stream, maxBytes = MAX_STDIN_BYTES) {
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of stream) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    bytes += buf.byteLength;
+    if (bytes > maxBytes) return null;
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks, bytes).toString("utf8");
 }
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  let transport;
+  let closeFn;
   let expired = false;
   let cleanupPromise;
-  const cleanup = () => cleanupPromise ??= closeTransport(transport);
+  const cleanup = () => cleanupPromise ??= Promise.resolve(closeFn?.());
   const defer = async () => {
     if (expired) return;
     expired = true;
@@ -184,50 +183,58 @@ async function main() {
   const timer = setTimeout(defer, options.timeoutMs);
   process.once("SIGTERM", defer);
   try {
-  const policy = options.policyFile ? await readFile(options.policyFile, "utf8") : options.policy;
-  if (!policy.trim()) throw new Error("The policy is empty");
-  if (policy.length > MAX_POLICY_CHARS) throw new Error(`The policy is ${policy.length} characters; verdict_decide priorities are capped at ${MAX_POLICY_CHARS}`);
+    const policy = options.policyFile ? await readFile(options.policyFile, "utf8") : options.policy;
+    if (!policy.trim()) throw new Error("The policy is empty");
+    if (policy.length > MAX_POLICY_CHARS) throw new Error(`The policy is ${policy.length} characters; verdict_decide priorities are capped at ${MAX_POLICY_CHARS}`);
 
-  let raw = "";
-  let bytes = 0;
-  for await (const chunk of process.stdin) {
-    bytes += chunk.length;
-    if (bytes > MAX_STDIN_BYTES) return await defer();
-    raw += chunk;
-  }
-  const payload = parseHookPayload(raw);
+    const raw = await readStdinBounded(process.stdin, MAX_STDIN_BYTES);
+    if (raw === null) return await defer();
+    const payload = parseHookPayload(raw);
 
-  const local = routeLocally(payload, { skip: options.skip });
-  if (!local.judge) {
-    process.stderr.write(`hook-gate: ${local.reason}\n`);
-    return;
-  }
+    const local = routeLocally(payload, { skip: options.skip, allow: options.allow });
+    if (!local.judge) {
+      process.stderr.write(`hook-gate: ${local.reason}\n`);
+      return;
+    }
 
-  const decisionArguments = buildDecision(payload, policy);
-  if (options.dryRun) {
-    console.log(JSON.stringify({ mode: "prepared_only", hook: payload.eventName, tool_name: payload.toolName, options: { block_threshold: options.blockThreshold, ask_enabled: options.askEnabled, timeout_ms: options.timeoutMs }, decide_arguments: decisionArguments }, null, 2));
-    return;
-  }
+    const decisionArguments = buildDecision(payload, policy);
+    if (options.dryRun) {
+      console.log(JSON.stringify({ mode: "prepared_only", hook: payload.eventName, tool_name: payload.toolName, options: { block_threshold: options.blockThreshold, ask_enabled: options.askEnabled, timeout_ms: options.timeoutMs }, decide_arguments: decisionArguments }, null, 2));
+      return;
+    }
 
-  if (!process.env.JEV_API_BASE_URL && !process.env.JEV_PROVIDER) {
-    throw new Error("Set JEV_API_BASE_URL to your local Jev-compatible endpoint (or JEV_PROVIDER to choose a provider), or use --dry-run to inspect the judgment inputs without Jev");
-  }
+    if (!process.env.JEV_API_BASE_URL && !process.env.JEV_PROVIDER) {
+      throw new Error("Set JEV_API_BASE_URL to your local Jev-compatible endpoint (or JEV_PROVIDER to choose a provider), or use --dry-run to inspect the judgment inputs without Jev");
+    }
 
-  const client = new Client({ name: "hook-gate-example", version: "1.0.0" });
-  transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [fileURLToPath(new URL("../dist/index.js", import.meta.url))],
-    env: Object.fromEntries(FORWARDED_ENV_KEYS.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])),
-  });
-  try {
-    await client.connect(transport);
-    const decision = await judge((args) => client.callTool(args, undefined, { timeout: options.timeoutMs, signal: AbortSignal.timeout(options.timeoutMs) }), payload, { ...options, policy });
-    if (decision && !expired) console.log(JSON.stringify(harnessOutput(decision)));
-  } catch (error) {
-    process.stderr.write("hook-gate: no decision; the harness permission flow applies\n");
-  } finally {
-    await cleanup();
-  }
+    const [{ Client, InMemoryTransport }, { createServer }, { createVerdictRuntime }] = await Promise.all([
+      import("@modelcontextprotocol/client"),
+      import("../dist/server.js"),
+      import("../dist/provider.js"),
+    ]);
+    const forwardedEnv = Object.fromEntries(FORWARDED_ENV_KEYS.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
+    const runtime = createVerdictRuntime(forwardedEnv);
+    const server = createServer({ runtime });
+    const client = new Client({ name: "hook-gate-example", version: "1.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    closeFn = async () => {
+      await Promise.allSettled([client.close(), server.close()]);
+      runtime.close();
+    };
+    try {
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      const decision = await judge(
+        (args) => client.callTool(args, undefined, { timeout: options.timeoutMs, signal: AbortSignal.timeout(options.timeoutMs) }),
+        payload,
+        { ...options, policy },
+      );
+      if (decision && !expired) console.log(JSON.stringify(harnessOutput(decision)));
+    } catch {
+      process.stderr.write("hook-gate: no decision; the harness permission flow applies\n");
+    } finally {
+      await cleanup();
+    }
   } finally {
     clearTimeout(timer);
     process.removeListener("SIGTERM", defer);
