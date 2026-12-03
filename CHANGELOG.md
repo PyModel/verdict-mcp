@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0](https://github.com/PyModel/verdict-mcp/compare/v0.6.0...v0.7.0) (2026-12-03)
+
+
+### Features
+
+* **server:** embed Verdict app setup instructions and action errors ([#24](https://github.com/PyModel/verdict-mcp/issues/24)) ([e576d30](https://github.com/PyModel/verdict-mcp/commit/e576d30a74dc973cb4260ed3549105168c962650))
+
+
+### Performance Improvements
+
+* Round-3 hardening, &lt;2k LOC trim, 2.2x faster test suite, and property coverage ([#27](https://github.com/PyModel/verdict-mcp/issues/27)) ([502fbb0](https://github.com/PyModel/verdict-mcp/commit/502fbb00fbc4fc9beee169dd7b240d700db2d706))
+* **server:** emit Verdict setup guidance only on failure ([#26](https://github.com/PyModel/verdict-mcp/issues/26)) ([cc771b6](https://github.com/PyModel/verdict-mcp/commit/cc771b6e016d93bb190341b10c75c2aaed5a15ae))
+
 ## [0.6.0](https://github.com/PyModel/verdict-mcp/compare/v0.5.0...v0.6.0) (2026-12-03)
 
 

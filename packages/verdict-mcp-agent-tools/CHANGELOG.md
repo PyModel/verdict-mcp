@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.2](https://github.com/PyModel/verdict-mcp/compare/agent-tools-v0.4.1...agent-tools-v0.4.2) (2026-12-03)
+
+
+### Performance Improvements
+
+* Round-3 hardening, &lt;2k LOC trim, 2.2x faster test suite, and property coverage ([#27](https://github.com/PyModel/verdict-mcp/issues/27)) ([502fbb0](https://github.com/PyModel/verdict-mcp/commit/502fbb00fbc4fc9beee169dd7b240d700db2d706))
+
 ## [0.4.1](https://github.com/PyModel/verdict-mcp/compare/agent-tools-v0.4.0...agent-tools-v0.4.1) (2026-12-03)
 
 
