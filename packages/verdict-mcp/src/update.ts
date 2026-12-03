@@ -117,7 +117,7 @@ async function writeCache(path: string, checkedAt: number, latest: string): Prom
 }
 
 export const formatUpdateNotice = (current: string, latest: string): string =>
-  `[verdict-mcp] update available: ${current} -> ${latest} — run: verdict-mcp --upgrade (or npm i -g ${PACKAGE_NAME}@latest)\n`;
+  `[verdict-mcp] update available: ${current} -> ${latest} — run: verdict-mcp --upgrade (or npm install -g ${PACKAGE_NAME}@latest)\n`;
 
 export interface UpdateCheckOptions {
   env?: NodeJS.ProcessEnv; delayMs?: number; ttlMs?: number; timeoutMs?: number; now?: () => number; write?: (line: string) => void;
