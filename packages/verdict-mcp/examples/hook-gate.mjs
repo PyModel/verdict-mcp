@@ -207,25 +207,18 @@ async function main() {
       throw new Error("Set JEV_API_BASE_URL to your local Jev-compatible endpoint (or JEV_PROVIDER to choose a provider), or use --dry-run to inspect the judgment inputs without Jev");
     }
 
-    const [{ Client, InMemoryTransport }, { createServer }, { createVerdictRuntime }] = await Promise.all([
-      import("@modelcontextprotocol/client"),
-      import("../dist/server.js"),
+    const [{ evaluateDecide }, { createVerdictRuntime }] = await Promise.all([
+      import("../dist/decide.js"),
       import("../dist/provider.js"),
     ]);
     const forwardedEnv = Object.fromEntries(FORWARDED_ENV_KEYS.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
     const runtime = createVerdictRuntime(forwardedEnv);
-    const server = createServer({ runtime });
-    const client = new Client({ name: "hook-gate-example", version: "1.0.0" });
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    closeFn = async () => {
-      await Promise.allSettled([client.close(), server.close()]);
-      runtime.close();
-    };
+    closeFn = () => { runtime.close(); };
     try {
-      await server.connect(serverTransport);
-      await client.connect(clientTransport);
       const decision = await judge(
-        (args) => client.callTool(args, undefined, { timeout: options.timeoutMs, signal: AbortSignal.timeout(options.timeoutMs) }),
+        async ({ arguments: args }) => ({
+          content: [{ type: "text", text: JSON.stringify(await evaluateDecide(args, runtime, AbortSignal.timeout(options.timeoutMs), [], "hook-gate-example")) }],
+        }),
         payload,
         { ...options, policy },
       );

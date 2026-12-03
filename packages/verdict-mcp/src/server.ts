@@ -5,10 +5,11 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { createVerdictRuntime, type VerdictRuntime } from "./provider.js";
+import { evaluateDecide } from "./decide.js";
 import { type ImageSource, loadImages, MAX_IMAGE_REF_CHARS, MAX_IMAGES } from "./images.js";
 import {
-  ASPECT_RELATIONS, claimAction, classificationDecision, COMPARE_RELATIONS, contradictsRecommendation,
-  DECIDE_ESCAPE_HATCHES, DEFAULT_COMPOSITE_FLOOR, DEFAULT_SUBJECT_AT, ensureUniqueIds, existsVerdict,
+  ASPECT_RELATIONS, claimAction, classificationDecision, COMPARE_RELATIONS,
+  DEFAULT_COMPOSITE_FLOOR, DEFAULT_SUBJECT_AT, ensureUniqueIds, existsVerdict,
   hasNonEmptyEvidence, isRecord, marginOf, MAX_AUDIT_RECORDS, MAX_AUDIT_REQUEST_CHARS, MAX_AUDIT_VALUE_CHARS,
   MAX_CANDIDATE_CHARS, MAX_CANDIDATES, MAX_CANDIDATES_DECIDE, MAX_CLAIM_CHARS, MAX_CLASSES, MAX_COMPARE_ASPECTS,
   MAX_EXTRACT_FIELDS, MAX_EXTRACT_TOTAL_CHARS, MAX_GATE_CLAIMS, MAX_GATE_EVIDENCE_CHARS, MAX_GATE_EVIDENCE_ITEMS,
@@ -100,7 +101,6 @@ const REVIEW_KEYS = [...RUBRICS, "safe_to_apply"] as const;
 const VERIFY_REL_KEYS = Object.keys(RELATION_TO_VERDICT);
 const COMPARE_KEY_SET = new Set(Object.keys(COMPARE_RELATIONS));
 const GATE_CLAIM_KEY_SET = new Set(Object.keys(VERIFY_CLAIM_CRITERIA));
-const DECIDE_CHECK_KEYS = new Set(["supported", "contradicted", "unknown"]);
 
 function assertUniqueIds(items: ReadonlyArray<{ id: string }>, label: string): void {
   const seen = new Set<string>();
@@ -220,7 +220,7 @@ addTool("verdict_noul", "Calibrated probability for propositions", "Return a cal
   const totalChars = items.reduce((n, p) => n + p.text.length, 0) + contextItems.reduce((n, c) => n + c.text.length, 0);
   if (totalChars > MAX_NOUL_TOTAL_CHARS) throw new Error(`Batch too large: ${totalChars} proposition and context characters exceeds the ${MAX_NOUL_TOTAL_CHARS} character budget. Split the batch.`);
   const questions = Object.fromEntries(items.map((p) => [`p_${p.id}`, noul(`proposition \`${p.id}\`: ${p.text}`, { true: "The proposition is likely true, given the supplied context (when present) and general knowledge", false: "The proposition is likely not true" })]));
-  const { answers, usage, provider, model } = await askJev({ propositions: items, context: contextItems.length ? contextItems : null }, questions, ctx.mcpReq.signal, images);
+  const { answers, usage, provider, model } = await askJev({ context: contextItems.length ? contextItems : null }, questions, ctx.mcpReq.signal, images);
   const rows = items.map((p) => ({ id: p.id, proposition: p.text, probability: readNoul(answers[`p_${p.id}`]) }));
   if (rows.some((r) => r.probability === null)) {
     return text({ tool: "verdict_noul", model, provider, status: "invalid_response", results: rows.map((r) => ({ ...r, label: null, auto: false })), invalid: rows.filter((r) => r.probability === null).map((r) => r.id), thresholds: { auto_accept: autoAccept }, usage });
@@ -291,36 +291,10 @@ addTool("verdict_decide", "Decide between bounded alternatives", "Choose among 2
   escape_hatches: z.boolean().optional(),
   escalate_on_contradiction: z.boolean().optional(),
   images: imagesSchema,
-}, async ({ decision, evidence, priorities, candidates, requirements: reqs, escape_hatches, escalate_on_contradiction, images }, ctx) => {
-  const includeHatches = escape_hatches ?? true, requirements = reqs ?? [];
-  assertUniqueIds(candidates, "candidate");
-  for (const c of candidates) if (includeHatches && Object.hasOwn(DECIDE_ESCAPE_HATCHES, c.id)) throw new Error(`Candidate id "${c.id}" collides with an escape hatch; rename it or set escape_hatches: false.`);
-  const candidateKeys = candidates.map((c, i) => ({ ...c, key: `option_${i}` })), keySet = new Set(candidateKeys.map((c) => c.key));
-  const criteria: Record<string, string> = Object.fromEntries(candidateKeys.map((c) => [c.key, c.description]));
-  if (includeHatches) Object.assign(criteria, DECIDE_ESCAPE_HATCHES);
-  const questions: Record<string, unknown> = {
-    recommendation: choice(`Which candidate best fits the decision, evidence, and priorities? ${includeHatches ? "Select a candidate or an escape hatch. " : ""}Do not invent missing facts, preferences, or approvals.`, criteria),
-  };
-  const relCriteria = { supported: "The evidence and mechanism support this specific requirement", contradicted: "The evidence or mechanism contradicts this specific requirement, not merely another requirement", unknown: "Relevant evidence is missing; neither satisfaction nor violation is established" };
-  candidateKeys.forEach((_c, i) => requirements.forEach((_r, j) => {
-    questions[`check_${i}_${j}`] = choice(`How does the mechanism in candidates[${i}] relate to requirements[${j}], using the evidence? Judge only this property, not the candidate overall desirability. Missing evidence is not contradiction.`, relCriteria);
-  }));
-  const { answers, usage, provider, model } = await askJev({ decision, evidence, priorities, candidates: candidateKeys.map((c) => ({ id: c.key, description: c.description })), requirements }, questions, ctx.mcpReq.signal, images);
-  const keyToId = new Map(candidateKeys.map((c) => [c.key, c.id]));
-  const rec = readChoice(answers.recommendation, new Set([...candidateKeys.map((c) => c.key), ...(includeHatches ? Object.keys(DECIDE_ESCAPE_HATCHES) : [])]));
-  const recKey = rec?.choice ?? null;
-  const checks = candidateKeys.flatMap((c, i) => requirements.map((_, j) => ({ candidate: c.id, requirement: j, answer: readChoice(answers[`check_${i}_${j}`], DECIDE_CHECK_KEYS)?.choice ?? "invalid_response" })));
-  const contradicted = recKey && keySet.has(recKey) ? contradictsRecommendation(checks.filter((c) => c.answer !== "invalid_response"), keyToId.get(recKey) ?? "") : [];
-  const escalating = Boolean(escalate_on_contradiction) && contradicted.length > 0;
-  return text({
-    tool: "verdict_decide", model, provider,
-    recommendation: rec
-      ? { selected: escalating ? null : keySet.has(recKey!) ? (keyToId.get(recKey!) ?? recKey!) : recKey!, escaped: escalating ? false : recKey !== null && !keySet.has(recKey), confidence: rec.confidence, probabilities: Object.fromEntries(Object.entries(rec.probabilities).map(([k, p]) => [keySet.has(k) ? keyToId.get(k) : k, p])), contradicted_requirements: contradicted, ...(escalating ? { status: "escalate" as const } : {}) }
-      : { selected: null, escaped: null, confidence: null, probabilities: null, contradicted_requirements: [], status: "invalid_response" },
-    requirements_checked: requirements.length, checks,
-    warnings: contradicted.length ? [`Requirement${contradicted.length > 1 ? "s" : ""} ${contradicted.map((i) => i + 1).join(", ")} contradicted by the recommended candidate; inspect before acting`] : [],
-    usage,
-  });
+}, async ({ decision, evidence, priorities, candidates, requirements, escape_hatches, escalate_on_contradiction, images }, ctx) => {
+  const scope = requestScope.getStore();
+  const loadedImages = await loadImages(images, scope?.images ?? { readFilePaths: false });
+  return text(await evaluateDecide({ decision, evidence, priorities, candidates, requirements, escape_hatches, escalate_on_contradiction }, scope?.runtime ?? defaultRuntime, ctx.mcpReq.signal, loadedImages, scope?.client()));
 });
 
 addTool("verdict_rerank", "Score every candidate's relevance and return them sorted", `Score up to ${MAX_RERANK_CANDIDATES} candidates independently against a query.`, {
@@ -354,7 +328,7 @@ addTool("verdict_compare", "Compare two passages for factual agreement", "Judge 
     overall: choice("Do the two passages state the same underlying fact, contradict each other, or discuss different facts?", { ...COMPARE_RELATIONS }),
     ...Object.fromEntries(aspects.map((a, i) => [`aspect_${i}`, choice(`Judging only the aspect "${a}" of the two passages in the state, which relation holds?`, { ...ASPECT_RELATIONS })])),
   };
-  const { answers, usage, provider, model } = await askJev({ purpose: purpose ?? null, passage_a: truncate(passage_a, 20000), passage_b: truncate(passage_b, 20000), aspects }, questions, ctx.mcpReq.signal);
+  const { answers, usage, provider, model } = await askJev({ purpose: purpose ?? null, passage_a: truncate(passage_a, 20000), passage_b: truncate(passage_b, 20000) }, questions, ctx.mcpReq.signal);
   const shape = (raw: unknown) => {
     const ans = readChoice(raw, COMPARE_KEY_SET);
     if (!ans) return { relation: null, probabilities: null, confidence: null, margin: null, decision: "review" as const, status: "invalid_response" as const };
@@ -377,15 +351,16 @@ addTool("verdict_extract", "Extract fields by regex, Jev picks the right match",
   const fields = rawFields.map((f, i) => ({ ...f, key: `f${i}`, candidates: regexResults[i].error ? [] : regexResults[i].candidates, tooLong: regexResults[i].tooLong, truncated: regexResults[i].truncated, error: regexResults[i].error }));
   const totalPreview = fields.reduce((n, f) => n + f.candidates.reduce((m, c) => m + c.length, 0), 0);
   if (totalPreview > MAX_EXTRACT_TOTAL_CHARS) throw new Error(`Batch too large: ${totalPreview} candidate characters exceeds the ${MAX_EXTRACT_TOTAL_CHARS} character budget. Tighten the patterns or split the call.`);
-  const questions: Record<string, unknown> = {}, stateFields: Array<{ id: string; description: string; pattern: string }> = [];
+  const questions: Record<string, unknown> = {};
+  let hasQuestions = false;
   for (const f of fields) {
     if (f.error || !f.candidates.length) continue;
     const criteria: Record<string, string> = { ...Object.fromEntries(f.candidates.map((c, j) => [`c${j}`, `Candidate value: ${JSON.stringify(c)}`])), none_of_them: "None of the candidates is the value this field asks for" };
     questions[f.key] = choice(`Which candidate is the correct value of the field "${f.id}" (${f.description}) in the document in the state? Pick the exact substring the document presents as this field's value.`, criteria);
-    stateFields.push({ id: f.key, description: f.description, pattern: f.pattern });
+    hasQuestions = true;
   }
-  const { answers, usage, provider, model } = stateFields.length
-    ? await askJev({ purpose: purpose ?? null, document: doc, fields: stateFields }, questions, ctx.mcpReq.signal)
+  const { answers, usage, provider, model } = hasQuestions
+    ? await askJev({ purpose: purpose ?? null, document: doc }, questions, ctx.mcpReq.signal)
     : { answers: {} as Record<string, unknown>, usage: null, provider: "none" as const, model: currentRuntime().model };
   const summary = { fields: fields.length, extracted: 0, auto: 0, review: 0, not_found: 0, invalid: 0 };
   const results = fields.map((f) => {
