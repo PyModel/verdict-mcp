@@ -35,13 +35,11 @@ Tools:
 if (argv.includes("--version") || argv.includes("-v")) console.log(version);
 else if (argv.includes("--help") || argv.includes("-h")) console.log(HELP);
 else {
-  const { createServer, defaultRuntime, MODEL } = await import("./server.js");
+  const { createServer, defaultRuntime, MODEL, serveHttp, serveStdio } = await import("./cli-runtime.js");
   if (argv.includes("--http") || process.env.VERDICT_MCP_TRANSPORT === "http") {
-    const { serveHttp } = await import("./http.js");
     const { url } = await serveHttp(() => createServer({ runtime: defaultRuntime }), process.env, () => defaultRuntime.close());
     console.error(`[verdict-mcp] ready — model ${MODEL}, stateless HTTP at ${url}`);
   } else {
-    const { serveStdio } = await import("@modelcontextprotocol/server/stdio");
     serveStdio(() => createServer({ readImageFiles: true, runtime: defaultRuntime }));
     console.error(`[verdict-mcp] ready — model ${MODEL}`);
   }
