@@ -23,6 +23,7 @@ export async function serveHttp(factory: () => McpServer, env: NodeJS.ProcessEnv
   const host = env.HOST || "127.0.0.1", port = Number(env.PORT || 8080);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("PORT must be an integer between 0 and 65535");
   const token = Buffer.from(env.VERDICT_MCP_AUTH_TOKEN ?? ""), maxInFlight = Number(env.VERDICT_MCP_MAX_CONCURRENCY ?? 16);
+  const rawGrace = Number(env.VERDICT_MCP_SHUTDOWN_GRACE_MS ?? 5_000), shutdownGraceMs = Number.isInteger(rawGrace) && rawGrace >= 50 && rawGrace <= 60_000 ? rawGrace : 5_000;
   const pathToken = env.VERDICT_MCP_PATH_TOKEN === "1", onLoopback = isLoopbackHost(host);
   if (!token.length && !onLoopback) throw new Error("VERDICT_MCP_AUTH_TOKEN is required when HTTP mode binds a non-loopback HOST");
   if (pathToken && !token.length) throw new Error("VERDICT_MCP_PATH_TOKEN requires VERDICT_MCP_AUTH_TOKEN");
@@ -39,12 +40,16 @@ export async function serveHttp(factory: () => McpServer, env: NodeJS.ProcessEnv
   const server = createNodeServer((req, res) => {
     const path = (req.url ?? "/").split("?")[0];
     const fromPath = pathToken && path.startsWith("/mcp/") ? path.slice(5) : undefined;
-    const rawLen = Number(req.headers["content-length"] ?? 0);
-    const reserved = Number.isFinite(rawLen) && rawLen > 0 ? Math.min(rawLen, MAX_HTTP_BODY_BYTES) : 0;
+    const clHeader = req.headers["content-length"];
+    const badCl = clHeader !== undefined && !/^\d+$/.test(clHeader.trim());
+    const rawLen = clHeader !== undefined && !badCl ? Number(clHeader) : 0;
+    const isChunked = clHeader === undefined && req.headers["transfer-encoding"] !== undefined;
+    const reserved = isChunked ? MAX_HTTP_BODY_BYTES : rawLen > 0 ? Math.min(rawLen, MAX_HTTP_BODY_BYTES) : 0;
     if (path === "/health") res.writeHead(200, { "content-type": "text/plain" }).end("ok");
     else if (path !== "/mcp" && fromPath === undefined) res.writeHead(404).end();
     else if (onLoopback && (!isLoopbackHost(req.headers.host) || !isLoopbackOrigin(req.headers.origin))) res.writeHead(403, { "content-type": "application/json" }).end(FORBIDDEN_BODY);
     else if (!authOk(req.headers.authorization, fromPath)) res.writeHead(401, { "www-authenticate": "Bearer" }).end();
+    else if (badCl) res.writeHead(400).end();
     else if (rawLen > MAX_HTTP_BODY_BYTES) res.writeHead(413).end();
     else if (inFlight >= maxInFlight || (reserved > 0 && inFlightBytes + reserved > MAX_INFLIGHT_BODY_BYTES)) res.writeHead(429, { "retry-after": "1" }).end();
     else {
@@ -71,7 +76,7 @@ export async function serveHttp(factory: () => McpServer, env: NodeJS.ProcessEnv
     void handler.close().catch(() => {});
     onShutdown?.();
     server.close(() => process.exit(0));
-    setTimeout(() => { server.closeAllConnections(); process.exit(0); }, 5_000).unref();
+    setTimeout(() => { server.closeAllConnections(); process.exit(0); }, shutdownGraceMs).unref();
   };
   process.once("SIGTERM", shutdown);
   process.once("SIGINT", shutdown);

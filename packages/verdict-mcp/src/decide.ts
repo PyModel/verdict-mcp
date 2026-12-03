@@ -3,38 +3,19 @@ import { contradictsRecommendation, DECIDE_ESCAPE_HATCHES } from "./lib.js";
 import type { VerdictRuntime } from "./provider.js";
 
 export interface DecideCandidate { id: string; description: string }
-export interface DecideInput {
-  decision: string;
-  evidence: string;
-  priorities: string;
-  candidates: readonly DecideCandidate[];
-  requirements?: readonly string[];
-  escape_hatches?: boolean;
-  escalate_on_contradiction?: boolean;
-}
+export interface DecideInput { decision: string; evidence: string; priorities: string; candidates: readonly DecideCandidate[]; requirements?: readonly string[]; escape_hatches?: boolean; escalate_on_contradiction?: boolean }
 
 const DECIDE_CHECK_KEYS = new Set(["supported", "contradicted", "unknown"]);
-const REL_CRITERIA = {
-  supported: "The evidence and mechanism support this specific requirement",
-  contradicted: "The evidence or mechanism contradicts this specific requirement, not merely another requirement",
-  unknown: "Relevant evidence is missing; neither satisfaction nor violation is established",
-};
+const REL_CRITERIA = { supported: "The evidence and mechanism support this specific requirement", contradicted: "The evidence or mechanism contradicts this specific requirement, not merely another requirement", unknown: "Relevant evidence is missing; neither satisfaction nor violation is established" };
 
-export async function evaluateDecide(
-  input: DecideInput,
-  runtime: VerdictRuntime,
-  signal: AbortSignal | undefined,
-  images: readonly string[] = [],
-  client?: string,
-) {
+export async function evaluateDecide(input: DecideInput, runtime: VerdictRuntime, signal: AbortSignal | undefined, images: readonly string[] = [], client?: string) {
+  if (input.candidates.length < 2) throw new Error("verdict_decide requires at least 2 candidates.");
   const includeHatches = input.escape_hatches ?? true, requirements = input.requirements ?? [];
   const seen = new Set<string>();
   for (const c of input.candidates) {
     if (seen.has(c.id)) throw new Error(`Duplicate candidate id: ${c.id}`);
     seen.add(c.id);
-    if (includeHatches && Object.hasOwn(DECIDE_ESCAPE_HATCHES, c.id)) {
-      throw new Error(`Candidate id "${c.id}" collides with an escape hatch; rename it or set escape_hatches: false.`);
-    }
+    if (includeHatches && Object.hasOwn(DECIDE_ESCAPE_HATCHES, c.id)) throw new Error(`Candidate id "${c.id}" collides with an escape hatch; rename it or set escape_hatches: false.`);
   }
   const candidateKeys = input.candidates.map((c, i) => ({ ...c, key: `option_${i}` })), keySet = new Set(candidateKeys.map((c) => c.key));
   const criteria: Record<string, string> = Object.fromEntries(candidateKeys.map((c) => [c.key, c.description]));
@@ -45,13 +26,7 @@ export async function evaluateDecide(
   candidateKeys.forEach((_c, i) => requirements.forEach((_r, j) => {
     questions[`check_${i}_${j}`] = choice(`How does the mechanism in candidates[${i}] relate to requirements[${j}], using the evidence? Judge only this property, not the candidate overall desirability. Missing evidence is not contradiction.`, REL_CRITERIA);
   }));
-  const { answers, usage, provider, model } = await runtime.ask(
-    { decision: input.decision, evidence: input.evidence, priorities: input.priorities, candidates: candidateKeys.map((c) => ({ id: c.key, description: c.description })), requirements },
-    questions,
-    signal,
-    images,
-    client,
-  );
+  const { answers, usage, provider, model } = await runtime.ask({ decision: input.decision, evidence: input.evidence, priorities: input.priorities, candidates: candidateKeys.map((c) => ({ id: c.key, description: c.description })), requirements }, questions, signal, images, client);
   const keyToId = new Map(candidateKeys.map((c) => [c.key, c.id]));
   const rec = readChoice(answers.recommendation, new Set([...candidateKeys.map((c) => c.key), ...(includeHatches ? Object.keys(DECIDE_ESCAPE_HATCHES) : [])]));
   const recKey = rec?.choice ?? null;

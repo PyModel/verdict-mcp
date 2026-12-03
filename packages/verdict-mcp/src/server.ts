@@ -8,18 +8,16 @@ import { createVerdictRuntime, type VerdictRuntime } from "./provider.js";
 import { evaluateDecide } from "./decide.js";
 import { type ImageSource, loadImages, MAX_IMAGE_REF_CHARS, MAX_IMAGES } from "./images.js";
 import {
-  ASPECT_RELATIONS, claimAction, classificationDecision, COMPARE_RELATIONS,
-  DEFAULT_COMPOSITE_FLOOR, DEFAULT_SUBJECT_AT, ensureUniqueIds, existsVerdict,
-  hasNonEmptyEvidence, isRecord, marginOf, MAX_AUDIT_RECORDS, MAX_AUDIT_REQUEST_CHARS, MAX_AUDIT_VALUE_CHARS,
-  MAX_CANDIDATE_CHARS, MAX_CANDIDATES, MAX_CANDIDATES_DECIDE, MAX_CLAIM_CHARS, MAX_CLASSES, MAX_COMPARE_ASPECTS,
-  MAX_EXTRACT_FIELDS, MAX_EXTRACT_TOTAL_CHARS, MAX_GATE_CLAIMS, MAX_GATE_EVIDENCE_CHARS, MAX_GATE_EVIDENCE_ITEMS,
-  MAX_ITEM_CHARS, MAX_ITEMS, MAX_NOUL_TOTAL_CHARS, MAX_PROPOSITION_CHARS, MAX_PROPOSITIONS, MAX_REQUIREMENTS,
-  MAX_RERANK_CANDIDATES, MAX_RERANK_TOTAL_CHARS, MAX_REVIEW_DOC_CHARS, MAX_REVIEW_FILE_PATH_CHARS,
-  MAX_REVIEW_FILES, MAX_REVIEW_FILES_TOTAL_CHARS, MAX_SCREEN_CHARS, MAX_SCREEN_PURPOSE_CHARS,
-  MAX_VERIFY_CLAIMS, MAX_VERIFY_EVIDENCE_ITEMS, MAX_VERIFY_MATRIX, MAX_VERIFY_TOTAL_CHARS,
-  normalizeEvidence, rankCandidates, RELATION_TO_VERDICT, rerankByScore, requireCompleteContext,
-  resolvePolicyThresholds, REVIEW_WEIGHTS, reviewAction, reviewComposite, runRegexBatch, screenRecommendation,
-  SUBJECT_CRITERIA, truncate, VERIFY_CLAIM_CRITERIA, verifyAction, worstAction,
+  ASPECT_RELATIONS, choiceMargin, claimAction, classificationDecision, COMPARE_RELATIONS, DEFAULT_COMPOSITE_FLOOR, DEFAULT_SUBJECT_AT,
+  ensureUniqueIds, existsVerdict, hasNonEmptyEvidence, isRecord, MAX_AUDIT_RECORDS, MAX_AUDIT_REQUEST_CHARS, MAX_AUDIT_VALUE_CHARS,
+  MAX_CANDIDATE_CHARS, MAX_CANDIDATES, MAX_CANDIDATES_DECIDE, MAX_CLAIM_CHARS, MAX_CLASSES, MAX_COMPARE_ASPECTS, MAX_EXTRACT_FIELDS,
+  MAX_EXTRACT_TOTAL_CHARS, MAX_GATE_CLAIMS, MAX_GATE_EVIDENCE_CHARS, MAX_GATE_EVIDENCE_ITEMS, MAX_ITEM_CHARS, MAX_ITEMS,
+  MAX_NOUL_TOTAL_CHARS, MAX_PROPOSITION_CHARS, MAX_PROPOSITIONS, MAX_REQUIREMENTS, MAX_RERANK_CANDIDATES, MAX_RERANK_TOTAL_CHARS,
+  MAX_REVIEW_DOC_CHARS, MAX_REVIEW_FILE_PATH_CHARS, MAX_REVIEW_FILES, MAX_REVIEW_FILES_TOTAL_CHARS, MAX_SCREEN_CHARS,
+  MAX_SCREEN_PURPOSE_CHARS, MAX_VERIFY_CLAIMS, MAX_VERIFY_EVIDENCE_ITEMS, MAX_VERIFY_MATRIX, MAX_VERIFY_TOTAL_CHARS,
+  normalizeEvidence, rankCandidates, RELATION_TO_VERDICT, rerankByScore, requireCompleteContext, resolvePolicyThresholds,
+  REVIEW_WEIGHTS, reviewAction, reviewComposite, runRegexBatch, screenRecommendation, SUBJECT_CRITERIA, truncate,
+  VERIFY_CLAIM_CRITERIA, verifyAction, worstAction,
 } from "./lib.js";
 import { logScreenScore } from "./score-log.js";
 
@@ -27,12 +25,7 @@ export const defaultRuntime = createVerdictRuntime(process.env);
 export const MODEL = defaultRuntime.model;
 
 const { version: packageVersion } = createRequire(import.meta.url)("../package.json") as { version: string };
-interface ToolRegistration {
-  name: string;
-  config: { title: string; description: string; inputSchema: z.ZodObject<z.ZodRawShape> };
-  handler: (...args: unknown[]) => unknown;
-}
-const toolRegistrations: ToolRegistration[] = [];
+const toolRegistrations: Array<{ name: string; config: { title: string; description: string; inputSchema: z.ZodObject<z.ZodRawShape> }; handler: (...args: unknown[]) => unknown }> = [];
 
 export const SERVER_INSTRUCTIONS = [
   "Verdict tools return calibrated judgments about text by meaning. They advise; you decide and enforce policy.",
@@ -81,10 +74,7 @@ const toolError = (tool: string, error: string) => ({ ...text({ tool, error }), 
 const strictShape = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict();
 const unitProb = (desc: string) => z.number().min(0).max(1).optional().describe(desc);
 
-function addTool<S extends z.ZodRawShape>(
-  name: string, title: string, description: string, shape: S,
-  handler: (args: z.infer<z.ZodObject<S>>, ctx: { mcpReq: { signal: AbortSignal } }) => Promise<ReturnType<typeof text> | ReturnType<typeof toolError>>,
-) {
+function addTool<S extends z.ZodRawShape>(name: string, title: string, description: string, shape: S, handler: (args: z.infer<z.ZodObject<S>>, ctx: { mcpReq: { signal: AbortSignal } }) => Promise<ReturnType<typeof text> | ReturnType<typeof toolError>>) {
   toolRegistrations.push({ name, config: { title, description, inputSchema: strictShape(shape) }, handler: handler as (...args: unknown[]) => unknown });
 }
 
@@ -117,13 +107,6 @@ function indexKeyed<T extends { id?: string }>(raw: readonly T[], prefix: string
     used.add(external);
     return { ...it, external, key: `${keyPrefix}${i}` };
   });
-}
-
-function choiceMargin(probabilities: Record<string, number>, chosen: string): number {
-  const top = probabilities[chosen] ?? 0;
-  let bestOther = Number.NEGATIVE_INFINITY;
-  for (const k in probabilities) if (k !== chosen && Object.hasOwn(probabilities, k) && probabilities[k] > bestOther) bestOther = probabilities[k];
-  return bestOther === Number.NEGATIVE_INFINITY ? 0 : top - bestOther;
 }
 
 addTool("verdict_verify", "Verify claims against evidence", "Check each claim against provided evidence text with Jev.", {
@@ -195,17 +178,17 @@ addTool("verdict_screen", "Screen content before it enters agent context", "Judg
   const { answers, usage, provider, model } = reply, runtime = currentRuntime();
   const injection = readNoul(answers.injection), substance = readNoul(answers.substance), relevance = purpose ? readNoul(answers.relevance) : undefined;
   const screenId = runtime.shadow ? randomUUID() : undefined;
-  const logged = { review_at: reviewAt, block_at: blockAt, provider, model, mode: typeof usage.mode === "string" ? usage.mode : null, chars: content?.length ?? 0, images: images?.length ?? 0, ...(screenId ? { screen_id: screenId } : {}) };
+  const probabilities = { injection: injection ?? null, substance: substance ?? null, relevance: relevance ?? null };
+  const logged = { ...probabilities, review_at: reviewAt, block_at: blockAt, provider, model, mode: typeof usage.mode === "string" ? usage.mode : null, chars: content?.length ?? 0, images: images?.length ?? 0, ...(screenId ? { screen_id: screenId } : {}) };
+  const base = { tool: "verdict_screen", model, provider, probabilities, thresholds: { block_at: blockAt, review_at: reviewAt } };
   if (injection === null || substance === null || (purpose && relevance === null)) {
-    await logScreenScore(runtime.scoreLog, { status: "invalid_response", injection: injection ?? null, substance: substance ?? null, relevance: relevance ?? null, action: "review", ...logged });
-    return text({ tool: "verdict_screen", model, provider, status: "invalid_response", probabilities: { injection: injection ?? null, substance: substance ?? null, relevance: relevance ?? null }, thresholds: { block_at: blockAt, review_at: reviewAt }, recommendation: { action: "review", reason: "missing or malformed answers; cannot screen safely" }, usage });
+    await logScreenScore(runtime.scoreLog, { status: "invalid_response", action: "review", ...logged });
+    return text({ tool: "verdict_screen", model, provider, status: "invalid_response", probabilities, thresholds: base.thresholds, recommendation: { action: "review", reason: "missing or malformed answers; cannot screen safely" }, usage });
   }
   const recommendation = screenRecommendation({ injection, relevance: relevance ?? undefined, substance, blockAt, reviewAt });
-  await logScreenScore(runtime.scoreLog, { status: "ok", injection, substance, relevance: relevance ?? null, action: recommendation.action, ...logged });
-  if (runtime.shadow && screenId && content && !purpose && !images?.length && !reply.cached) {
-    runtime.shadow.enqueue({ screenId, content, fixed: { injection: questions.injection, substance: questions.substance }, baseAction: recommendation.action, injectionBase: injection });
-  }
-  return text({ tool: "verdict_screen", model, provider, probabilities: { injection, substance, relevance: relevance ?? null }, thresholds: { block_at: blockAt, review_at: reviewAt }, recommendation, usage });
+  await logScreenScore(runtime.scoreLog, { status: "ok", action: recommendation.action, ...logged });
+  if (runtime.shadow && screenId && content && !purpose && !images?.length && !reply.cached) runtime.shadow.enqueue({ screenId, content, fixed: { injection: questions.injection, substance: questions.substance }, baseAction: recommendation.action, injectionBase: injection });
+  return text({ ...base, recommendation, usage });
 });
 
 addTool("verdict_noul", "Calibrated probability for propositions", "Return a calibrated probability for each stated proposition in one batched request.", {
@@ -222,13 +205,8 @@ addTool("verdict_noul", "Calibrated probability for propositions", "Return a cal
   const questions = Object.fromEntries(items.map((p) => [`p_${p.id}`, noul(`proposition \`${p.id}\`: ${p.text}`, { true: "The proposition is likely true, given the supplied context (when present) and general knowledge", false: "The proposition is likely not true" })]));
   const { answers, usage, provider, model } = await askJev({ context: contextItems.length ? contextItems : null }, questions, ctx.mcpReq.signal, images);
   const rows = items.map((p) => ({ id: p.id, proposition: p.text, probability: readNoul(answers[`p_${p.id}`]) }));
-  if (rows.some((r) => r.probability === null)) {
-    return text({ tool: "verdict_noul", model, provider, status: "invalid_response", results: rows.map((r) => ({ ...r, label: null, auto: false })), invalid: rows.filter((r) => r.probability === null).map((r) => r.id), thresholds: { auto_accept: autoAccept }, usage });
-  }
-  const results = rows.map((r) => {
-    const p = r.probability as number, label = p >= autoAccept ? "likely" : p + autoAccept <= 1 ? "unlikely" : "uncertain";
-    return { ...r, label, auto: label !== "uncertain" };
-  });
+  if (rows.some((r) => r.probability === null)) return text({ tool: "verdict_noul", model, provider, status: "invalid_response", results: rows.map((r) => ({ ...r, label: null, auto: false })), invalid: rows.filter((r) => r.probability === null).map((r) => r.id), thresholds: { auto_accept: autoAccept }, usage });
+  const results = rows.map((r) => { const p = r.probability as number, label = p >= autoAccept ? "likely" : p + autoAccept <= 1 ? "unlikely" : "uncertain"; return { ...r, label, auto: label !== "uncertain" }; });
   return text({ tool: "verdict_noul", model, provider, status: "ok", results, thresholds: { auto_accept: autoAccept }, usage });
 });
 
@@ -238,11 +216,7 @@ addTool("verdict_find", "Semantic search over candidates", `Rank up to ${MAX_CAN
   top_k: z.number().int().min(1).max(50).optional(),
 }, async ({ query, candidates: rawCandidates, top_k }, ctx) => {
   const { items: candidates } = ensureUniqueIds(rawCandidates.map((c) => ({ id: c.id ?? "", text: truncate(c.text, MAX_CANDIDATE_CHARS) })), "candidate");
-  const { answers, usage, provider, model } = await askJev(
-    { query, candidates },
-    { best: choice(`Which candidate contains the best answer to: "${query}"?`, Object.fromEntries(candidates.map((c) => [c.id, null]))), exists: noul(`Does any candidate address or answer: "${query}"?`, { true: "At least one candidate states or directly implies the answer", false: "No candidate addresses this" }) },
-    ctx.mcpReq.signal,
-  );
+  const { answers, usage, provider, model } = await askJev({ query, candidates }, { best: choice(`Which candidate contains the best answer to: "${query}"?`, Object.fromEntries(candidates.map((c) => [c.id, null]))), exists: noul(`Does any candidate address or answer: "${query}"?`, { true: "At least one candidate states or directly implies the answer", false: "No candidate addresses this" }) }, ctx.mcpReq.signal);
   const exists = readNoul(answers.exists), best = readChoice(answers.best, candidates.map((c) => c.id));
   if (exists === null || best === null) return text({ tool: "verdict_find", model, provider, query, status: "invalid_response", exists: exists ?? null, exists_verdict: null, top: [], reason: "missing or malformed best or exists answer; cannot rank safely", usage });
   const ranked = rankCandidates(candidates, best.probabilities).slice(0, top_k ?? 5);
@@ -324,15 +298,12 @@ addTool("verdict_compare", "Compare two passages for factual agreement", "Judge 
   minimum_margin: unitProb("Default 0.5."),
 }, async ({ passage_a, passage_b, aspects: rawAspects, purpose, auto_accept, minimum_margin }, ctx) => {
   const autoAccept = auto_accept ?? 0.85, minMargin = minimum_margin ?? 0.5, aspects = rawAspects ?? [];
-  const questions: Record<string, unknown> = {
-    overall: choice("Do the two passages state the same underlying fact, contradict each other, or discuss different facts?", { ...COMPARE_RELATIONS }),
-    ...Object.fromEntries(aspects.map((a, i) => [`aspect_${i}`, choice(`Judging only the aspect "${a}" of the two passages in the state, which relation holds?`, { ...ASPECT_RELATIONS })])),
-  };
+  const questions: Record<string, unknown> = { overall: choice("Do the two passages state the same underlying fact, contradict each other, or discuss different facts?", { ...COMPARE_RELATIONS }), ...Object.fromEntries(aspects.map((a, i) => [`aspect_${i}`, choice(`Judging only the aspect "${a}" of the two passages in the state, which relation holds?`, { ...ASPECT_RELATIONS })])) };
   const { answers, usage, provider, model } = await askJev({ purpose: purpose ?? null, passage_a: truncate(passage_a, 20000), passage_b: truncate(passage_b, 20000) }, questions, ctx.mcpReq.signal);
   const shape = (raw: unknown) => {
     const ans = readChoice(raw, COMPARE_KEY_SET);
     if (!ans) return { relation: null, probabilities: null, confidence: null, margin: null, decision: "review" as const, status: "invalid_response" as const };
-    const margin = marginOf(ans.probabilities);
+    const margin = choiceMargin(ans.probabilities, ans.choice);
     return { relation: ans.choice, probabilities: ans.probabilities, confidence: ans.confidence ?? null, margin, decision: classificationDecision(ans.probabilities[ans.choice] ?? 0, margin, autoAccept, minMargin) };
   };
   return text({ tool: "verdict_compare", model, provider, overall: shape(answers.overall), aspects: aspects.map((aspect, i) => ({ aspect, ...shape(answers[`aspect_${i}`]) })), thresholds: { auto_accept: autoAccept, minimum_margin: minMargin }, usage });
@@ -359,29 +330,29 @@ addTool("verdict_extract", "Extract fields by regex, Jev picks the right match",
     questions[f.key] = choice(`Which candidate is the correct value of the field "${f.id}" (${f.description}) in the document in the state? Pick the exact substring the document presents as this field's value.`, criteria);
     hasQuestions = true;
   }
-  const { answers, usage, provider, model } = hasQuestions
-    ? await askJev({ purpose: purpose ?? null, document: doc }, questions, ctx.mcpReq.signal)
-    : { answers: {} as Record<string, unknown>, usage: null, provider: "none" as const, model: currentRuntime().model };
+  const { answers, usage, provider, model } = hasQuestions ? await askJev({ purpose: purpose ?? null, document: doc }, questions, ctx.mcpReq.signal) : { answers: {} as Record<string, unknown>, usage: null, provider: "none" as const, model: currentRuntime().model };
   const summary = { fields: fields.length, extracted: 0, auto: 0, review: 0, not_found: 0, invalid: 0 };
   const results = fields.map((f) => {
-    const flags = { candidates_truncated: f.truncated, matches_skipped_too_long: f.tooLong }, incomplete = f.truncated || f.tooLong > 0;
-    if (f.error) { summary.invalid++; return { id: f.id, value: null, status: "invalid_pattern" as const, reason: f.error, candidates_considered: 0, ...flags }; }
+    const incomplete = f.truncated || f.tooLong > 0;
+    const row = (status: string, reason: string | null, extra: Record<string, unknown> = {}) => ({ id: f.id, value: null, status, reason, candidates_considered: f.candidates.length, candidates_truncated: f.truncated, matches_skipped_too_long: f.tooLong, ...extra });
+    if (f.error) { summary.invalid++; return row("invalid_pattern", f.error); }
     if (!f.candidates.length) {
-      if (f.tooLong > 0) { summary.review++; return { id: f.id, value: null, status: "review" as const, reason: "matches_too_long" as const, candidates_considered: 0, ...flags }; }
-      summary.not_found++; return { id: f.id, value: null, status: "not_found" as const, reason: "no_regex_matches" as const, candidates_considered: 0, ...flags };
+      if (f.tooLong > 0) { summary.review++; return row("review", "matches_too_long"); }
+      summary.not_found++; return row("not_found", "no_regex_matches");
     }
     const ans = readChoice(answers[f.key], [...f.candidates.map((_, j) => `c${j}`), "none_of_them"]);
-    if (!ans) { summary.invalid++; return { id: f.id, value: null, status: "invalid_response" as const, reason: null, candidates_considered: f.candidates.length, ...flags }; }
-    const { probabilities, confidence } = ans, margin = marginOf(probabilities), topProbability = probabilities[ans.choice] ?? 0;
+    if (!ans) { summary.invalid++; return row("invalid_response", null); }
+    const { probabilities, confidence } = ans, margin = choiceMargin(probabilities, ans.choice), topProbability = probabilities[ans.choice] ?? 0;
+    const stats = { confidence, top_probability: topProbability, margin };
     if (ans.choice === "none_of_them") {
-      if (incomplete) { summary.review++; return { id: f.id, value: null, status: "review" as const, reason: "candidate_limit" as const, confidence, top_probability: topProbability, margin, candidates_considered: f.candidates.length, ...flags }; }
+      if (incomplete) { summary.review++; return row("review", "candidate_limit", stats); }
       const ok = classificationDecision(topProbability, margin, autoAccept, minMargin) === "auto";
       if (ok) summary.not_found++; else summary.review++;
-      return { id: f.id, value: null, status: ok ? ("not_found" as const) : ("review" as const), reason: ok ? ("none_matched" as const) : ("none_matched_ambiguous" as const), confidence, top_probability: topProbability, margin, candidates_considered: f.candidates.length, ...flags };
+      return row(ok ? "not_found" : "review", ok ? "none_matched" : "none_matched_ambiguous", stats);
     }
-    const decision = incomplete ? ("review" as const) : classificationDecision(topProbability, margin, autoAccept, minMargin);
+    const decision = incomplete ? "review" : classificationDecision(topProbability, margin, autoAccept, minMargin);
     summary.extracted++; if (decision === "auto") summary.auto++; else summary.review++;
-    return { id: f.id, value: f.candidates[Number(ans.choice.slice(1))], status: decision, reason: incomplete ? ("candidate_limit" as const) : null, confidence, top_probability: topProbability, margin, candidates_considered: f.candidates.length, ...flags };
+    return row(decision, incomplete ? "candidate_limit" : null, { ...stats, value: f.candidates[Number(ans.choice.slice(1))] });
   });
   return text({ tool: "verdict_extract", model, provider, summary, thresholds: { auto_accept: autoAccept, minimum_margin: minMargin }, results, usage });
 });
@@ -496,25 +467,24 @@ const patchInputFields = {
   auto_accept: unitProb("Default 0.8."), review_at: unitProb("Default min(0.5, auto_accept)."), composite_floor: unitProb("Default 0.7."),
 };
 
-addTool("verdict_review", "Review a proposed patch", "Score a proposed diff or per-file diffs against the request with Jev.", patchInputFields, async ({ request, diff, files, tests, auto_accept, review_at, composite_floor }, ctx) => {
-  const thresholds = { ...resolvePolicyThresholds(auto_accept ?? 0.8, review_at), compositeFloor: composite_floor ?? DEFAULT_COMPOSITE_FLOOR };
-  if (Boolean(diff) === Boolean(files)) return toolError("verdict_review", "provide exactly one of diff (whole-change review) or files (per-file review).");
-  const perFile = files ?? null;
-  if (perFile && request.length + (tests?.length ?? 0) + perFile.reduce((s, f) => s + f.diff.length, 0) > MAX_REVIEW_FILES_TOTAL_CHARS) {
-    return toolError("verdict_review", `request, tests, and files together exceed the ${MAX_REVIEW_FILES_TOTAL_CHARS.toLocaleString("en-US")}-character combined budget; split the review or trim the inputs.`);
-  }
-  const contextTruncated = request.length > MAX_REVIEW_DOC_CHARS || (tests?.length ?? 0) > MAX_REVIEW_DOC_CHARS;
-  const truncated = contextTruncated || (perFile ? perFile.some((f) => f.diff.length > MAX_REVIEW_DOC_CHARS) : diff!.length > MAX_REVIEW_DOC_CHARS);
-  const state = {
-    purpose: perFile ? "Review each file's diff against the part of the request that file is responsible for; tests is reported test output." : "Review the proposed diff against the request; tests is reported test output.",
-    request: truncate(request, MAX_REVIEW_DOC_CHARS),
-    ...(perFile ? { files: perFile.map((f) => ({ path: f.path, diff: truncate(f.diff, MAX_REVIEW_DOC_CHARS) })) } : { diff: truncate(diff!, MAX_REVIEW_DOC_CHARS) }),
-    tests: tests ? truncate(tests, MAX_REVIEW_DOC_CHARS) : null,
-  };
+function preparePatchInput(tool: "verdict_review" | "verdict_gate", input: { request: string; diff?: string; files?: Array<{ path: string; diff: string }>; tests?: string; auto_accept?: number; review_at?: number; composite_floor?: number }, purpose: [string, string]) {
+  const thresholds = { ...resolvePolicyThresholds(input.auto_accept ?? 0.8, input.review_at), compositeFloor: input.composite_floor ?? DEFAULT_COMPOSITE_FLOOR };
+  if (Boolean(input.diff) === Boolean(input.files)) return { ok: false as const, error: toolError(tool, "provide exactly one of diff (whole-change review) or files (per-file review).") };
+  const perFile = input.files ?? null;
+  if (perFile && input.request.length + (input.tests?.length ?? 0) + perFile.reduce((s, f) => s + f.diff.length, 0) > MAX_REVIEW_FILES_TOTAL_CHARS) return { ok: false as const, error: toolError(tool, `request, tests, and files together exceed the ${MAX_REVIEW_FILES_TOTAL_CHARS.toLocaleString("en-US")}-character combined budget; split the ${tool === "verdict_review" ? "review" : "gate"} or trim the inputs.`) };
+  const contextTruncated = input.request.length > MAX_REVIEW_DOC_CHARS || (input.tests?.length ?? 0) > MAX_REVIEW_DOC_CHARS;
+  const patchTruncated = contextTruncated || (perFile ? perFile.some((f) => f.diff.length > MAX_REVIEW_DOC_CHARS) : input.diff!.length > MAX_REVIEW_DOC_CHARS);
+  const state = { purpose: perFile ? purpose[1] : purpose[0], request: truncate(input.request, MAX_REVIEW_DOC_CHARS), ...(perFile ? { files: perFile.map((f) => ({ path: f.path, diff: truncate(f.diff, MAX_REVIEW_DOC_CHARS) })) } : { diff: truncate(input.diff!, MAX_REVIEW_DOC_CHARS) }), tests: input.tests ? truncate(input.tests, MAX_REVIEW_DOC_CHARS) : null };
+  return { ok: true as const, thresholds, perFile, contextTruncated, patchTruncated, state };
+}
+
+addTool("verdict_review", "Review a proposed patch", "Score a proposed diff or per-file diffs against the request with Jev.", patchInputFields, async (args, ctx) => {
+  const prep = preparePatchInput("verdict_review", args, ["Review the proposed diff against the request; tests is reported test output.", "Review each file's diff against the part of the request that file is responsible for; tests is reported test output."]);
+  if (!prep.ok) return prep.error;
   const questions: Record<string, unknown> = {};
-  addReviewQuestions(questions, perFile);
-  const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal);
-  return text({ tool: "verdict_review", model, provider, truncated, ...projectPatchReview(answers, perFile, thresholds, contextTruncated, truncated), usage });
+  addReviewQuestions(questions, prep.perFile);
+  const { answers, usage, provider, model } = await askJev(prep.state, questions, ctx.mcpReq.signal);
+  return text({ tool: "verdict_review", model, provider, truncated: prep.patchTruncated, ...projectPatchReview(answers, prep.perFile, prep.thresholds, prep.contextTruncated, prep.patchTruncated), usage });
 });
 
 addTool("verdict_gate", "Gate completion: review a patch and verify claims", "Review a proposed patch and verify completion claims against supplied evidence in one Jev call.", {
@@ -522,56 +492,43 @@ addTool("verdict_gate", "Gate completion: review a patch and verify claims", "Re
   claims: z.array(z.string().min(1)).min(1).max(MAX_GATE_CLAIMS),
   evidence: evidenceSchema.refine((v) => hasNonEmptyEvidence(normalizeEvidence(v as never)), { message: "verdict_gate requires at least one evidence item with non-empty text." }),
   images: imagesSchema,
-}, async ({ request, diff, files, claims, evidence: rawEvidence, tests, auto_accept, review_at, composite_floor, images }, ctx) => {
-  const thresholds = { ...resolvePolicyThresholds(auto_accept ?? 0.8, review_at), compositeFloor: composite_floor ?? DEFAULT_COMPOSITE_FLOOR };
-  const evidence = normalizeEvidence(rawEvidence as never), perFile = files ?? null;
-  if (Boolean(diff) === Boolean(files)) return toolError("verdict_gate", "provide exactly one of diff (whole-change review) or files (per-file review).");
+}, async (args, ctx) => {
+  const evidence = normalizeEvidence(args.evidence as never);
+  const prep = preparePatchInput("verdict_gate", args, ["Review the proposed diff against the request, then check each completion claim against the evidence only.", "Review each file's diff against the part of the request that file is responsible for, then check each completion claim against the evidence only."]);
+  if (!prep.ok) return prep.error;
   if (evidence.length > MAX_GATE_EVIDENCE_ITEMS) return toolError("verdict_gate", `evidence exceeds ${MAX_GATE_EVIDENCE_ITEMS} items; split the gate or trim the evidence.`);
   if (evidence.reduce((s, item) => s + item.text.length, 0) > MAX_GATE_EVIDENCE_CHARS) return toolError("verdict_gate", `evidence exceeds the ${MAX_GATE_EVIDENCE_CHARS.toLocaleString("en-US")}-character aggregate budget; split the gate or trim the evidence.`);
-  if (perFile && request.length + (tests?.length ?? 0) + perFile.reduce((s, f) => s + f.diff.length, 0) > MAX_REVIEW_FILES_TOTAL_CHARS) {
-    return toolError("verdict_gate", `request, tests, and files together exceed the ${MAX_REVIEW_FILES_TOTAL_CHARS.toLocaleString("en-US")}-character combined budget; split the gate or trim the inputs.`);
-  }
-  const contextTruncated = request.length > MAX_REVIEW_DOC_CHARS || (tests?.length ?? 0) > MAX_REVIEW_DOC_CHARS;
-  const truncated = contextTruncated || (perFile ? perFile.some((f) => f.diff.length > MAX_REVIEW_DOC_CHARS) : diff!.length > MAX_REVIEW_DOC_CHARS) || claims.some((c) => c.length > MAX_CLAIM_CHARS) || evidence.some((e) => e.text.length > MAX_REVIEW_DOC_CHARS);
-  const state = {
-    purpose: perFile ? "Review each file's diff against the part of the request that file is responsible for, then check each completion claim against the evidence only." : "Review the proposed diff against the request, then check each completion claim against the evidence only.",
-    request: truncate(request, MAX_REVIEW_DOC_CHARS),
-    ...(perFile ? { files: perFile.map((f) => ({ path: f.path, diff: truncate(f.diff, MAX_REVIEW_DOC_CHARS) })) } : { diff: truncate(diff!, MAX_REVIEW_DOC_CHARS) }),
-    tests: tests ? truncate(tests, MAX_REVIEW_DOC_CHARS) : null,
-    claims: claims.map((c) => truncate(c, MAX_CLAIM_CHARS)),
-    evidence: evidence.map((item) => ({ id: item.id, text: truncate(item.text, MAX_REVIEW_DOC_CHARS) })),
-  };
+  const truncated = prep.patchTruncated || args.claims.some((c) => c.length > MAX_CLAIM_CHARS) || evidence.some((e) => e.text.length > MAX_REVIEW_DOC_CHARS);
+  const state = { ...prep.state, claims: args.claims.map((c) => truncate(c, MAX_CLAIM_CHARS)), evidence: evidence.map((item) => ({ id: item.id, text: truncate(item.text, MAX_REVIEW_DOC_CHARS) })) };
   const questions: Record<string, unknown> = {};
-  addReviewQuestions(questions, perFile, " Claims are assertions to check, not evidence that the patch is correct or tested.");
-  claims.forEach((_, i) => {
-    questions[`claim_${i}`] = choice(`Does the evidence support claims[${i}]? Judge only from the provided evidence, not world knowledge. Use only the evidence field as factual support; request and claims are assertions, not evidence; ${perFile ? "the file diffs" : "the diff"} and tests belong to the separate patch review. If a claim needs a diff or test log as support, it must be supplied in evidence.${ANTI_INJECTION}`, VERIFY_CLAIM_CRITERIA);
-  });
-  const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal, images);
-  const review = projectPatchReview(answers, perFile, thresholds, contextTruncated, truncated);
+  addReviewQuestions(questions, prep.perFile, " Claims are assertions to check, not evidence that the patch is correct or tested.");
+  args.claims.forEach((_, i) => { questions[`claim_${i}`] = choice(`Does the evidence support claims[${i}]? Judge only from the provided evidence, not world knowledge. Use only the evidence field as factual support; request and claims are assertions, not evidence; ${prep.perFile ? "the file diffs" : "the diff"} and tests belong to the separate patch review. If a claim needs a diff or test log as support, it must be supplied in evidence.${ANTI_INJECTION}`, VERIFY_CLAIM_CRITERIA); });
+  const { answers, usage, provider, model } = await askJev(state, questions, ctx.mcpReq.signal, args.images);
+  const review = projectPatchReview(answers, prep.perFile, prep.thresholds, prep.contextTruncated, truncated);
   const summary = { verified: 0, contradicted: 0, unsupported: 0, needs_review: 0, invalid_response: 0 };
   let hasLowConf = false, hasBelowAuto = false;
-  const results = claims.map((claim, i) => {
+  const results = args.claims.map((claim, i) => {
     const ans = readChoice(answers[`claim_${i}`], GATE_CLAIM_KEY_SET);
     if (!ans) { summary.invalid_response++; summary.needs_review++; return { claim, verdict: null, confidence: null, probabilities: null, action: "escalate" as const, status: "invalid_response" as const }; }
     const verdict = ans.choice as "verified" | "contradicted" | "unsupported";
-    const action = requireCompleteContext(claimAction(verdict, ans.confidence, thresholds.autoAccept, thresholds.reviewAt), truncated);
+    const action = requireCompleteContext(claimAction(verdict, ans.confidence, prep.thresholds.autoAccept, prep.thresholds.reviewAt), truncated);
     summary[verdict]++; if (action !== "auto") summary.needs_review++;
     const c = ans.confidence ?? -1;
-    if (c < thresholds.reviewAt) hasLowConf = true; else if (c < thresholds.autoAccept) hasBelowAuto = true;
+    if (c < prep.thresholds.reviewAt) hasLowConf = true; else if (c < prep.thresholds.autoAccept) hasBelowAuto = true;
     return { claim, verdict, confidence: ans.confidence, probabilities: ans.probabilities, action };
   });
-  const verification = { action: worstAction(results.map((r) => r.action)), summary, thresholds: { auto_accept: thresholds.autoAccept, review_at: thresholds.reviewAt }, results };
+  const verification = { action: worstAction(results.map((r) => r.action)), summary, thresholds: { auto_accept: prep.thresholds.autoAccept, review_at: prep.thresholds.reviewAt }, results };
   const action = worstAction([review.action, verification.action]);
-  const reasonCodes: string[] = [];
-  if (truncated) reasonCodes.push("incomplete_context");
-  if (("status" in review && review.status === "invalid_response") || summary.invalid_response > 0) reasonCodes.push("invalid_response");
-  for (const c of review.reason_codes) if (c !== "invalid_response" && c !== "incomplete_context" && c !== "accepted") reasonCodes.push(c);
-  if (review.action === "escalate") reasonCodes.push("review_escalated");
-  if (review.action === "review") reasonCodes.push("review_required");
-  if (summary.contradicted > 0) reasonCodes.push("claims_contradicted");
-  if (summary.unsupported > 0) reasonCodes.push("claims_unsupported");
-  if (hasLowConf) reasonCodes.push("claim_confidence_low");
-  if (hasBelowAuto) reasonCodes.push("claim_confidence_below_auto_accept");
-  if (action === "auto") reasonCodes.push("accepted");
+  const reasonCodes = [
+    ...(truncated ? ["incomplete_context"] : []),
+    ...(("status" in review && review.status === "invalid_response") || summary.invalid_response > 0 ? ["invalid_response"] : []),
+    ...review.reason_codes.filter((c) => c !== "invalid_response" && c !== "incomplete_context" && c !== "accepted"),
+    ...(review.action === "escalate" ? ["review_escalated"] : review.action === "review" ? ["review_required"] : []),
+    ...(summary.contradicted > 0 ? ["claims_contradicted"] : []),
+    ...(summary.unsupported > 0 ? ["claims_unsupported"] : []),
+    ...(hasLowConf ? ["claim_confidence_low"] : []),
+    ...(hasBelowAuto ? ["claim_confidence_below_auto_accept"] : []),
+    ...(action === "auto" ? ["accepted"] : []),
+  ];
   return text({ tool: "verdict_gate", model, provider, truncated, action, reason_codes: reasonCodes, review, verification, usage });
 });
