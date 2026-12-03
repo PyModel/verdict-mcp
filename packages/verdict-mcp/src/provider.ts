@@ -30,39 +30,30 @@ function causeCodeOf(error: unknown): string | undefined {
   const cause = isRecord(error) && isRecord(error.cause) ? error.cause : null;
   if (!cause) return undefined;
   if (typeof cause.code === "string") return cause.code;
-  if (Array.isArray(cause.errors)) {
-    for (const item of cause.errors) if (isRecord(item) && typeof item.code === "string") return item.code;
-  }
+  if (Array.isArray(cause.errors)) for (const it of cause.errors) if (isRecord(it) && typeof it.code === "string") return it.code;
   return undefined;
 }
 
 function formatLocalSetupError(error: unknown, isLocal: boolean, aborted: boolean): Error {
   if (!(error instanceof Error)) return new Error(String(error));
   if (aborted) return error;
-  if (error.message.includes("JEV_API_BASE_URL is not set")) {
-    return Object.assign(new Error(`${error.message} ${VERDICT_SETUP_HINT}`), { code: "verdict_not_configured" });
-  }
+  if (error.message.includes("JEV_API_BASE_URL is not set")) return Object.assign(new Error(`${error.message} ${VERDICT_SETUP_HINT}`), { code: "verdict_not_configured" });
   if (!isLocal) return error;
   const status = isRecord(error) && typeof error.status === "number" ? error.status : undefined;
-  if (status === 503) {
-    return Object.assign(new Error(`Jev endpoint 503: the local Verdict server is unavailable or has no decider model loaded. ${VERDICT_SETUP_HINT}`), { status: 503, code: "verdict_unavailable" });
-  }
-  if (status === 404) {
-    return Object.assign(new Error(`Jev endpoint 404: the local endpoint did not serve the decisions route. ${VERDICT_SETUP_HINT}`), { status: 404, code: "verdict_not_found" });
-  }
+  if (status === 503) return Object.assign(new Error(`Jev endpoint 503: the local Verdict server is unavailable or has no decider model loaded. ${VERDICT_SETUP_HINT}`), { status: 503, code: "verdict_unavailable" });
+  if (status === 404) return Object.assign(new Error(`Jev endpoint 404: the local endpoint did not serve the decisions route. ${VERDICT_SETUP_HINT}`), { status: 404, code: "verdict_not_found" });
   if (status !== undefined || error.message.startsWith("Jev ") || error.message.startsWith("Response exceeded")) return error;
   const code = causeCodeOf(error);
-  if ((code && UNREACHABLE_CODES.has(code)) || error.message === "fetch failed" || /ECONNREFUSED|ENOTFOUND|EHOSTUNREACH/i.test(error.message)) {
-    return Object.assign(new Error(`Could not reach the local Verdict endpoint${code ? ` (${code})` : ""}. ${VERDICT_SETUP_HINT}`), { code: "verdict_unreachable" });
-  }
-  return error;
+  return (code && UNREACHABLE_CODES.has(code)) || error.message === "fetch failed" || /ECONNREFUSED|ENOTFOUND|EHOSTUNREACH/i.test(error.message)
+    ? Object.assign(new Error(`Could not reach the local Verdict endpoint${code ? ` (${code})` : ""}. ${VERDICT_SETUP_HINT}`), { code: "verdict_unreachable" })
+    : error;
 }
 
 const MAX_CACHE_ENTRIES = 256, MAX_CACHE_BYTES = 8 * 1024 * 1024;
-const envSig = (env: Env) => ENV_KEYS.map((k) => `${k}=${env[k] ?? ""}`).join("\0");
+const envSig = (env: Env) => ENV_KEYS.map((k) => { const v = env[k] ?? ""; return `${v.length}:${v}`; }).join("|");
 const hashKey = (sig: string, model: string, mode: string | undefined, state: unknown, questions: Record<string, unknown>, images: readonly string[]) => {
-  const h = createHash("sha256").update(sig).update("\0").update(model).update("\0").update(mode ?? "").update("\0").update(JSON.stringify(state) ?? "undefined").update("\0").update(JSON.stringify(questions) ?? "undefined");
-  for (const img of images) h.update("\0").update(img);
+  const h = createHash("sha256");
+  for (const part of [sig, model, mode ?? "", JSON.stringify(state) ?? "undefined", JSON.stringify(questions) ?? "undefined", ...images]) h.update(`${part.length}:`).update(part);
   return h.digest("base64url");
 };
 
@@ -135,8 +126,11 @@ export function createVerdictRuntime(env: Env = process.env, opts: VerdictRuntim
     let entry = inflight.get(key);
     if (!entry) {
       const controller = new AbortController();
-      entry = { promise: callUpstream(controller.signal).finally(() => inflight.delete(key)), controller, waiters: 0 };
-      inflight.set(key, entry);
+      const created = { promise: null as unknown as Promise<JevReply>, controller, waiters: 0 };
+      created.promise = callUpstream(controller.signal).finally(() => { if (inflight.get(key) === created) inflight.delete(key); });
+      created.promise.catch(() => {});
+      inflight.set(key, created);
+      entry = created;
     }
     entry.waiters++;
     if (!signal) return entry.promise.finally(() => { entry!.waiters--; });
@@ -147,7 +141,10 @@ export function createVerdictRuntime(env: Env = process.env, opts: VerdictRuntim
         done = true;
         signal.removeEventListener("abort", onAbort);
         entry!.waiters--;
-        if (abortIfEmpty && entry!.waiters === 0) entry!.controller.abort(signal.reason);
+        if (abortIfEmpty && entry!.waiters === 0) {
+          if (inflight.get(key) === entry) inflight.delete(key);
+          entry!.controller.abort(signal.reason);
+        }
         cb();
       };
       const onAbort = () => finish(() => reject(signal.reason), true);
@@ -158,16 +155,12 @@ export function createVerdictRuntime(env: Env = process.env, opts: VerdictRuntim
   };
 
   const shadow = sideMode === "shadow"
-    ? new ShadowRunner({
-        ask: (state, questions, signal) => execute(state, questions, signal, [], "verdict-mcp shadow", "isolated"),
-        log: (s) => logScreenScore(scoreLog, s),
-        ...(opts.shadowQuietMs !== undefined ? { quietMs: opts.shadowQuietMs } : {}),
-      })
+    ? new ShadowRunner({ ask: (s, q, sig) => execute(s, q, sig, [], "verdict-mcp shadow", "isolated"), log: (s) => logScreenScore(scoreLog, s), ...(opts.shadowQuietMs !== undefined ? { quietMs: opts.shadowQuietMs } : {}) })
     : undefined;
 
   return {
     model, scoreLog, shadow,
     ask: (state, questions, signal, images, client, mode) => shadow && mode !== "isolated" ? shadow.foregroundCall(() => execute(state, questions, signal, images, client, mode)) : execute(state, questions, signal, images, client, mode),
-    close: () => { shadow?.close(); cache.clear(); cacheBytes = 0; closeRegexWorkers(); },
+    close: () => { shadow?.close(); cache.clear(); cacheBytes = 0; closeRegexWorkers(true); },
   };
 }

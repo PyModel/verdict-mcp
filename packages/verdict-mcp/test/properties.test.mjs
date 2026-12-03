@@ -1,12 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer as createHttpServer } from "node:http";
+import { connect } from "node:net";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import {
+  choiceMargin,
   claimAction,
   closeRegexWorkers,
   ensureUniqueIds,
@@ -23,8 +25,9 @@ import {
   screenRecommendation,
   worstAction,
 } from "../dist/lib.js";
+import { evaluateDecide } from "../dist/decide.js";
 import { ImageInputError, loadImages, MAX_IMAGE_BYTES } from "../dist/images.js";
-import { createVerdictRuntime } from "../dist/provider.js";
+import { createVerdictRuntime, VERDICT_APP_URL } from "../dist/provider.js";
 import { createServer } from "../dist/server.js";
 import { serveHttp } from "../dist/http.js";
 import { ShadowRunner, shadowAction } from "../dist/screen-side.js";
@@ -414,7 +417,12 @@ test("property [CE-13 / S8 + E2]: runRegexBatch isolates ReDoS, deduplicates pat
     ...Array.from({ length: 16 }, () => ({ pattern: "k0=\\d+", flags: "g" })),
   ];
   const doc = `${Array.from({ length: 15 }, (_, i) => `k${i}=${i}`).join(" ")} ${"a".repeat(32)}!`;
-  const results = await runRegexBatch(doc, fields);
+  const bigDoc = `${Array.from({ length: 32 }, (_, i) => `f${i}=val${i}`).join(" ")} ${"filler ".repeat(1400)} ${"a".repeat(32)}!`;
+  const shardedSpecs = Array.from({ length: 32 }, (_, i) => (i === 19 ? { pattern: "(a+)+$", flags: "g" } : { pattern: `f${i}=val\\d+`, flags: "g" }));
+  const [results, sharded] = await Promise.all([
+    runRegexBatch(doc, fields),
+    runRegexBatch(bigDoc, shardedSpecs),
+  ]);
   assert.equal(results.length, 32);
   for (let i = 0; i < 15; i++) {
     assert.equal(results[i].error, null);
@@ -425,19 +433,15 @@ test("property [CE-13 / S8 + E2]: runRegexBatch isolates ReDoS, deduplicates pat
     assert.equal(results[i].error, null);
     assert.deepEqual(results[i].candidates, ["k0=0"]);
   }
-
-  const followup = await runRegexBatch("price=$42.50", [{ pattern: "\\$\\d+\\.\\d{2}", flags: "g" }]);
-  assert.equal(followup[0].error, null);
-  assert.deepEqual(followup[0].candidates, ["$42.50"]);
-
-  const bigDoc = `${Array.from({ length: 32 }, (_, i) => `f${i}=val${i}`).join(" ")} ${"filler ".repeat(1400)} ${"a".repeat(32)}!`;
-  const shardedSpecs = Array.from({ length: 32 }, (_, i) => (i === 19 ? { pattern: "(a+)+$", flags: "g" } : { pattern: `f${i}=val\\d+`, flags: "g" }));
-  const sharded = await runRegexBatch(bigDoc, shardedSpecs);
   assert.equal(sharded.length, 32);
   for (let i = 0; i < 32; i++) {
     if (i === 19) assert.match(sharded[i].error ?? "", /timed out/);
     else { assert.equal(sharded[i].error, null); assert.deepEqual(sharded[i].candidates, [`f${i}=val${i}`]); }
   }
+
+  const followup = await runRegexBatch("price=$42.50", [{ pattern: "\\$\\d+\\.\\d{2}", flags: "g" }]);
+  assert.equal(followup[0].error, null);
+  assert.deepEqual(followup[0].candidates, ["$42.50"]);
   closeRegexWorkers();
 });
 
@@ -623,4 +627,288 @@ test("property [INV-10 + INV-11]: verdict_verify avoids none/none_N collisions a
       });
     });
   }
+});
+
+test("property [CE-15]: choiceMargin and verdict_compare/verdict_extract never auto-accept a near-tie losing choice", async () => {
+  const rng = makeRng(1501);
+  for (let trial = 0; trial < 300; trial++) {
+    const delta = 0.001 + rng() * 0.008;
+    const winner = 0.5 + delta / 2;
+    const loser = 0.5 - delta / 2;
+    const probs = { a: winner, b: loser };
+    assert.ok(choiceMargin(probs, "a") > 0);
+    assert.ok(choiceMargin(probs, "b") < 0);
+    assert.equal(choiceMargin(probs, "toString"), 0);
+    assert.equal(choiceMargin({ a: Number.NaN, b: 0.5 }, "a"), 0);
+  }
+
+  await withLocalServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      const body = JSON.parse(raw);
+      const answers = {};
+      if (body.questions.overall) {
+        answers.overall = { choice: "same_fact", confidence: 0.99, probabilities: { same_fact: 0.496, contradicts: 0.504, different_facts: 0 } };
+      }
+      if (body.questions.f0) {
+        answers.f0 = { choice: "c0", confidence: 0.99, probabilities: { c0: 0.496, c1: 0.504, none_of_them: 0 } };
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ answers, usage: { input_tokens: 10, output_tokens: 4 } }));
+    });
+  }, async (port) => {
+    await withInMemoryServer({ JEV_API_BASE_URL: `http://127.0.0.1:${port}/v1/decisions` }, {}, async (client) => {
+      const cmp = payload(await client.callTool({
+        name: "verdict_compare",
+        arguments: { passage_a: "A", passage_b: "B", auto_accept: 0.4, minimum_margin: 0.001 },
+      }));
+      assert.ok(cmp.overall.margin < 0);
+      assert.equal(cmp.overall.decision, "review");
+
+      const ext = payload(await client.callTool({
+        name: "verdict_extract",
+        arguments: {
+          document: "id=100 id=200",
+          fields: [{ id: "item_id", pattern: "id=\\d+", description: "item id" }],
+          auto_accept: 0.4,
+          minimum_margin: 0.001,
+        },
+      }));
+      assert.ok(ext.results[0].margin < 0);
+      assert.equal(ext.results[0].status, "review");
+    });
+  });
+});
+
+test("property [CE-16 + CE-22]: runRegexBatch tracks per-pattern progress and unrelated runtime.close() never kills busy workers", async () => {
+  await runRegexBatch("warmup", [{ pattern: "w", flags: "g" }]);
+  let n = 15;
+  let singleMs = 0;
+  for (; n <= 24; n++) {
+    const sample = `${"a".repeat(n)}!`;
+    const t0 = performance.now();
+    await runRegexBatch(sample, [{ pattern: `(?:a+)+X${n}`, flags: "g" }], undefined, 5_000);
+    singleMs = performance.now() - t0;
+    if (singleMs >= 20) break;
+  }
+  const timeoutMs = Math.max(100, Math.min(500, Math.ceil(singleMs * 4)));
+  const letters = ["a", "b", "c", "d", "e", "f"];
+  const benignDoc = letters.map((ch) => `${ch.repeat(n)}!`).join(" ");
+  const benignSpecs = letters.map((ch) => ({ pattern: `(?:${ch}+)+Q`, flags: "g" }));
+
+  const t0 = performance.now();
+  const benignPromise = runRegexBatch(benignDoc, benignSpecs, undefined, timeoutMs);
+  await new Promise((r) => setTimeout(r, 15));
+  const unrelated = createVerdictRuntime({ JEV_API_BASE_URL: "http://127.0.0.1:1/v1/decisions" });
+  unrelated.close();
+  const benignRes = await benignPromise;
+  const elapsed = performance.now() - t0;
+  assert.ok(elapsed > timeoutMs, `expected cumulative batch runtime (${elapsed.toFixed(1)}ms) > per-pattern timeoutMs (${timeoutMs}ms)`);
+  for (const r of benignRes) assert.equal(r.error, null);
+
+  const mixedDoc = `${"a".repeat(n)}! ${"z".repeat(n + 6)}! ok=42`;
+  const mixedRes = await runRegexBatch(mixedDoc, [
+    { pattern: "ok=\\d+", flags: "g" },
+    { pattern: "(?:z+)+Q", flags: "g" },
+  ], undefined, timeoutMs);
+  assert.equal(mixedRes[0].error, null);
+  assert.deepEqual(mixedRes[0].candidates, ["ok=42"]);
+  assert.match(mixedRes[1].error ?? "", new RegExp(`timed out after ${timeoutMs}ms`));
+  closeRegexWorkers();
+});
+
+test("property [CE-17]: singleflight evicts aborted last waiter synchronously and hashKey separates NUL-containing values", async () => {
+  let hits = 0;
+  let firstReceived;
+  const sawFirst = new Promise((r) => { firstReceived = r; });
+  await withLocalServer((req, res) => {
+    hits++;
+    const current = hits;
+    req.resume();
+    req.on("end", () => {
+      if (current === 1) { firstReceived(); return; }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ answers: { q: { noul: Number((0.8 + current * 0.01).toFixed(2)) } }, usage: { input_tokens: 5, output_tokens: 2 } }));
+    });
+  }, async (port) => {
+    const runtime = createVerdictRuntime({ JEV_API_BASE_URL: `http://127.0.0.1:${port}/v1/decisions` }, { cacheTtlMs: 60_000 });
+    try {
+      const q = { q: { type: "noul", instructions: "ok?", criteria: { true: "y", false: "n" } } };
+      const c1 = new AbortController();
+      const c2 = new AbortController();
+      const p1 = runtime.ask({ text: "race" }, q, c1.signal);
+      await sawFirst;
+      c1.abort(new Error("caller1-aborted"));
+      const p2 = runtime.ask({ text: "race" }, q, c2.signal);
+      await assert.rejects(p1, /caller1-aborted/);
+      const r2 = await p2;
+      assert.equal(hits, 2);
+      assert.equal(r2.answers.q.noul, 0.82);
+
+      const rtA = createVerdictRuntime({ JEV_API_BASE_URL: `http://127.0.0.1:${port}/v1/decisions`, VERDICT_MCP_MODEL: "a\0b" }, { cacheTtlMs: 60_000 });
+      try {
+        const ra = await rtA.ask({ x: "c" }, q, undefined);
+        const rb = await rtA.ask({ x: "c\0" }, q, undefined);
+        assert.equal(ra.cached, undefined);
+        assert.equal(rb.cached, undefined);
+        assert.equal(hits, 4);
+      } finally {
+        rtA.close();
+      }
+    } finally {
+      runtime.close();
+    }
+  });
+});
+
+test("property [CE-18]: HTTP server rejects malformed Content-Length and bounds concurrent chunked bodies", async () => {
+  const runtime = createVerdictRuntime({ JEV_API_BASE_URL: "http://127.0.0.1:1/v1/decisions" });
+  const http = await serveHttp(() => createServer({ runtime }), { HOST: "127.0.0.1", PORT: "0" }, () => runtime.close());
+  const port = Number(new URL(http.url).port);
+  const rawExchange = (wire) => new Promise((resolve, reject) => {
+    const sock = connect({ host: "127.0.0.1", port });
+    let buf = "";
+    sock.on("error", reject);
+    sock.on("data", (d) => {
+      buf += d.toString("utf8");
+      if (buf.includes("\r\n\r\n")) { sock.destroy(); resolve(buf); }
+    });
+    sock.on("connect", () => sock.write(wire));
+  });
+  const holdChunked = () => new Promise((resolve, reject) => {
+    const sock = connect({ host: "127.0.0.1", port });
+    sock.on("error", () => {});
+    sock.once("error", reject);
+    sock.on("connect", () => {
+      sock.write("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n1\r\n{\r\n");
+      resolve(sock);
+    });
+  });
+  const held = [];
+  try {
+    const bad1 = await rawExchange("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: abc\r\n\r\n");
+    assert.match(bad1, /^HTTP\/1\.1 400 /);
+    const bad2 = await rawExchange("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: -5\r\n\r\n");
+    assert.match(bad2, /^HTTP\/1\.1 400 /);
+
+    held.push(await holdChunked(), await holdChunked());
+    await new Promise((r) => setTimeout(r, 40));
+    const thirdChunked = await rawExchange("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n1\r\n{\r\n");
+    assert.match(thirdChunked, /^HTTP\/1\.1 429 /);
+    assert.match(thirdChunked.toLowerCase(), /retry-after:\s*1/);
+
+    const smallKnown = await rawExchange("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}");
+    assert.doesNotMatch(smallKnown, /^HTTP\/1\.1 429 /);
+  } finally {
+    for (const s of held) s.destroy();
+    http.server.closeAllConnections();
+    await new Promise((r) => http.server.close(r));
+    runtime.close();
+  }
+});
+
+test("property [CE-19]: evaluateDecide guards candidate count, duplicates, escape-hatch collisions, and prototype-named IDs", async () => {
+  const stubRuntime = {
+    model: "stub", scoreLog: undefined, shadow: undefined, close() {},
+    async ask(_state, questions) {
+      const answers = {};
+      for (const [k, q] of Object.entries(questions)) {
+        const keys = Object.keys(q.criteria);
+        const pickKey = keys[0];
+        const probs = Object.fromEntries(keys.map((key) => [key, key === pickKey ? 0.9 : 0.1 / (keys.length - 1)]));
+        answers[k] = { choice: pickKey, confidence: 0.95, probabilities: probs };
+      }
+      return { answers, usage: { input_tokens: 10, output_tokens: 4 }, provider: "local", model: "stub" };
+    },
+  };
+  await assert.rejects(() => evaluateDecide({ decision: "d", evidence: "e", priorities: "p", candidates: [] }, stubRuntime, undefined), /at least 2 candidates/);
+  await assert.rejects(() => evaluateDecide({ decision: "d", evidence: "e", priorities: "p", candidates: [{ id: "only", description: "one" }] }, stubRuntime, undefined), /at least 2 candidates/);
+  await assert.rejects(() => evaluateDecide({ decision: "d", evidence: "e", priorities: "p", candidates: [{ id: "a", description: "1" }, { id: "a", description: "2" }] }, stubRuntime, undefined), /Duplicate candidate id/);
+  for (const hatch of ["ask_user", "investigate", "none"]) {
+    await assert.rejects(() => evaluateDecide({ decision: "d", evidence: "e", priorities: "p", candidates: [{ id: hatch, description: "1" }, { id: "b", description: "2" }] }, stubRuntime, undefined), /collides with an escape hatch/);
+    const okNoHatch = await evaluateDecide({ decision: "d", evidence: "e", priorities: "p", candidates: [{ id: hatch, description: "1" }, { id: "b", description: "2" }], escape_hatches: false }, stubRuntime, undefined);
+    assert.equal(okNoHatch.recommendation.selected, hatch);
+  }
+  const protoCandidates = [{ id: "constructor", description: "A" }, { id: "toString", description: "B" }, { id: "valueOf", description: "C" }];
+  const res = await evaluateDecide({ decision: "pick", evidence: "ev", priorities: "pr", candidates: protoCandidates, requirements: ["req1"], escalate_on_contradiction: true }, stubRuntime, undefined);
+  assert.equal(res.recommendation.selected, "constructor");
+  assert.equal(res.recommendation.escaped, false);
+  assert.equal(res.checks[0].candidate, "constructor");
+});
+
+test("property [PR #24/#26]: local Verdict setup errors include guidance without leaking secrets and never poison cache", async () => {
+  const q = { q: { type: "noul", instructions: "ok?", criteria: { true: "y", false: "n" } } };
+  const unconfigured = createVerdictRuntime({});
+  try {
+    await assert.rejects(() => unconfigured.ask({ text: "x" }, q, undefined), (err) => {
+      assert.equal(err.code, "verdict_not_configured");
+      assert.match(err.message, /Action required:/);
+      assert.ok(err.message.includes(VERDICT_APP_URL));
+      return true;
+    });
+  } finally {
+    unconfigured.close();
+  }
+
+  const unreachable = createVerdictRuntime({ JEV_API_BASE_URL: "http://127.0.0.1:1/v1/decisions", VERDICT_MCP_MAX_ATTEMPTS: "1" });
+  try {
+    await assert.rejects(() => unreachable.ask({ text: "x" }, q, undefined), (err) => {
+      assert.equal(err.code, "verdict_unreachable");
+      assert.match(err.message, /Action required:/);
+      assert.ok(err.message.includes(VERDICT_APP_URL));
+      return true;
+    });
+  } finally {
+    unreachable.close();
+  }
+
+  for (const [status, expectedCode] of [[503, "verdict_unavailable"], [404, "verdict_not_found"]]) {
+    let calls = 0;
+    await withLocalServer((req, res) => {
+      calls++;
+      req.resume();
+      req.on("end", () => {
+        if (calls === 1) {
+          res.writeHead(status, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: `INTERNAL_SECRET_BODY_${status}` }));
+          return;
+        }
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ answers: { q: { noul: 0.91 } }, usage: { input_tokens: 4, output_tokens: 2 } }));
+      });
+    }, async (port) => {
+      const rt = createVerdictRuntime({ JEV_API_BASE_URL: `http://127.0.0.1:${port}/v1/decisions`, VERDICT_MCP_MAX_ATTEMPTS: "1" }, { cacheTtlMs: 60_000 });
+      try {
+        await assert.rejects(() => rt.ask({ text: "same" }, q, undefined), (err) => {
+          assert.equal(err.code, expectedCode);
+          assert.match(err.message, /Action required:/);
+          assert.ok(err.message.includes(VERDICT_APP_URL));
+          assert.equal(err.message.includes("INTERNAL_SECRET_BODY"), false);
+          return true;
+        });
+        const recovered = await rt.ask({ text: "same" }, q, undefined);
+        assert.equal(recovered.answers.q.noul, 0.91);
+        assert.equal(recovered.cached, undefined);
+      } finally {
+        rt.close();
+      }
+    });
+  }
+
+  await withLocalServer((req, res) => {
+    req.resume();
+    req.on("end", () => { res.writeHead(503, { "retry-after": "0" }).end("remote down"); });
+  }, async (port) => {
+    const remote = createVerdictRuntime({ JEV_PROVIDER: "typesafe", TYPESAFE_API_KEY: "ts-key", TYPESAFE_BASE_URL: `http://127.0.0.1:${port}` });
+    try {
+      await assert.rejects(() => remote.ask({ text: "remote" }, q, undefined), (err) => {
+        assert.equal(err.message.includes("Action required:"), false);
+        assert.equal(err.message.includes(VERDICT_APP_URL), false);
+        return true;
+      });
+    } finally {
+      remote.close();
+    }
+  });
 });

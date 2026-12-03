@@ -71,12 +71,24 @@ export function rankCandidates<T extends { id: string }>(candidates: T[], probab
     .map(({ candidate }) => candidate);
 }
 
+export function choiceMargin(probabilities: Record<string, number> | undefined | null, chosen: string): number {
+  if (!probabilities || !Object.hasOwn(probabilities, chosen) || typeof probabilities[chosen] !== "number" || !Number.isFinite(probabilities[chosen])) return 0;
+  let bestOther = Number.NEGATIVE_INFINITY;
+  for (const k in probabilities) {
+    if (k === chosen || !Object.hasOwn(probabilities, k)) continue;
+    const v = probabilities[k];
+    if (typeof v !== "number" || !Number.isFinite(v)) return 0;
+    if (v > bestOther) bestOther = v;
+  }
+  return bestOther === Number.NEGATIVE_INFINITY ? 0 : probabilities[chosen] - bestOther;
+}
+
 export function marginOf(probabilities: Record<string, number> | undefined | null): number {
   if (!probabilities) return 0;
   let first = Number.NEGATIVE_INFINITY, second = Number.NEGATIVE_INFINITY, count = 0;
-  for (const key in probabilities) {
-    if (!Object.hasOwn(probabilities, key)) continue;
-    const v = probabilities[key];
+  for (const k in probabilities) {
+    if (!Object.hasOwn(probabilities, k)) continue;
+    const v = probabilities[k];
     if (typeof v !== "number" || !Number.isFinite(v)) return 0;
     count++;
     if (v >= first) { second = first; first = v; } else if (v > second) second = v;
@@ -138,9 +150,7 @@ parentPort.on("message", ({ id, document, specs, maxCandidates, maxCandidateChar
 `;
 
 const MAX_REGEX_WORKERS = Math.min(4, Math.max(1, availableParallelism()));
-const ABORTED_RESULT: RegexResult = { candidates: [], truncated: false, tooLong: 0, error: "request aborted" };
-const TIMEOUT_RESULT: RegexResult = { candidates: [], truncated: false, tooLong: 0, error: `regex timed out after ${REGEX_TIMEOUT_MS}ms; simplify the pattern` };
-
+const errResult = (error: string): RegexResult => ({ candidates: [], truncated: false, tooLong: 0, error });
 interface PoolSlot { worker: Worker; busy: boolean; idleTimer?: ReturnType<typeof setTimeout> }
 const pool: PoolSlot[] = [], waiters: Array<(slot: PoolSlot) => void> = [];
 let nextJobId = 1;
@@ -175,24 +185,23 @@ function releaseSlot(slot: PoolSlot, healthy: boolean): void {
   slot.idleTimer.unref();
 }
 
-export function closeRegexWorkers(): void { for (const slot of pool.splice(0)) dropSlot(slot); }
+export function closeRegexWorkers(onlyIdle = false): void { for (const slot of [...pool]) if (!onlyIdle || !slot.busy) dropSlot(slot); }
 
-async function runOnWorker(document: string, specs: RegexSpec[], signal?: AbortSignal): Promise<{ results?: RegexResult[]; timedOutAt?: number; aborted?: boolean; error?: string }> {
+async function runOnWorker(document: string, specs: RegexSpec[], signal?: AbortSignal, timeoutMs = REGEX_TIMEOUT_MS): Promise<{ results?: RegexResult[]; timedOutAt?: number; aborted?: boolean; error?: string }> {
   if (signal?.aborted) return { aborted: true };
   const slot = await acquireSlot();
   if (signal?.aborted) { releaseSlot(slot, true); return { aborted: true }; }
   const jobId = nextJobId++, progress = new Int32Array(new SharedArrayBuffer(4));
+  Atomics.store(progress, 0, -1);
   return new Promise((resolve) => {
-    let settled = false;
+    let settled = false, lastIdx = -1, lastChange = performance.now();
     slot.worker.ref();
     const finish = (outcome: { results?: RegexResult[]; timedOutAt?: number; aborted?: boolean; error?: string }, healthy: boolean) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      clearInterval(timer);
       signal?.removeEventListener("abort", onAbort);
-      slot.worker.off("message", onMessage);
-      slot.worker.off("error", onError);
-      slot.worker.off("exit", onExit);
+      slot.worker.off("message", onMessage).off("error", onError).off("exit", onExit);
       releaseSlot(slot, healthy);
       resolve(outcome);
     };
@@ -200,54 +209,50 @@ async function runOnWorker(document: string, specs: RegexSpec[], signal?: AbortS
     const onError = (err: Error) => finish({ error: err.message }, false);
     const onExit = () => finish({ error: "regex worker exited unexpectedly" }, false);
     const onAbort = () => finish({ aborted: true }, false);
-    const timer = setTimeout(() => finish({ timedOutAt: Atomics.load(progress, 0) }, false), REGEX_TIMEOUT_MS);
+    const timer = setInterval(() => {
+      const cur = Atomics.load(progress, 0), now = performance.now();
+      if (cur !== lastIdx) { lastIdx = cur; lastChange = now; return; }
+      if (now - lastChange >= timeoutMs) finish({ timedOutAt: Math.max(0, cur) }, false);
+    }, Math.min(100, Math.max(10, Math.floor(timeoutMs / 4))));
     signal?.addEventListener("abort", onAbort, { once: true });
-    slot.worker.on("message", onMessage);
-    slot.worker.on("error", onError);
-    slot.worker.on("exit", onExit);
+    slot.worker.on("message", onMessage).on("error", onError).on("exit", onExit);
     slot.worker.postMessage({ id: jobId, document, specs, maxCandidates: MAX_EXTRACT_CANDIDATES, maxCandidateChars: MAX_EXTRACT_CANDIDATE_CHARS, progress });
   });
 }
 
-async function runBatchSlice(document: string, unique: readonly RegexSpec[], indices: number[], out: RegexResult[], signal?: AbortSignal): Promise<void> {
+async function runBatchSlice(document: string, unique: readonly RegexSpec[], indices: number[], out: RegexResult[], signal?: AbortSignal, timeoutMs = REGEX_TIMEOUT_MS): Promise<void> {
   let pending = indices;
   while (pending.length > 0) {
-    if (signal?.aborted) { for (const i of pending) out[i] = { ...ABORTED_RESULT }; return; }
-    const outcome = await runOnWorker(document, pending.map((i) => unique[i]), signal);
-    if (outcome.aborted) { for (const i of pending) out[i] = { ...ABORTED_RESULT }; return; }
+    if (signal?.aborted) { for (const i of pending) out[i] = errResult("request aborted"); return; }
+    const outcome = await runOnWorker(document, pending.map((i) => unique[i]), signal, timeoutMs);
+    if (outcome.aborted) { for (const i of pending) out[i] = errResult("request aborted"); return; }
     if (outcome.results) { for (let k = 0; k < pending.length; k++) out[pending[k]] = outcome.results[k]; return; }
     if (outcome.timedOutAt !== undefined) {
       const bad = Math.min(outcome.timedOutAt, pending.length - 1);
-      out[pending[bad]] = { ...TIMEOUT_RESULT };
+      out[pending[bad]] = errResult(`regex timed out after ${timeoutMs}ms; simplify the pattern`);
       pending = pending.filter((_, k) => k !== bad);
       continue;
     }
-    for (const i of pending) out[i] = { candidates: [], truncated: false, tooLong: 0, error: outcome.error ?? "regex worker failed" };
+    for (const i of pending) out[i] = errResult(outcome.error ?? "regex worker failed");
     return;
   }
 }
 
-export async function runRegexBatch(document: string, specs: readonly RegexSpec[], signal?: AbortSignal): Promise<RegexResult[]> {
+export async function runRegexBatch(document: string, specs: readonly RegexSpec[], signal?: AbortSignal, timeoutMs = REGEX_TIMEOUT_MS): Promise<RegexResult[]> {
   if (!specs.length) return [];
-  if (signal?.aborted) return specs.map(() => ({ ...ABORTED_RESULT }));
+  if (signal?.aborted) return specs.map(() => errResult("request aborted"));
   const unique: RegexSpec[] = [], keyToIdx = new Map<string, number>(), mapping: number[] = [];
   for (const spec of specs) {
-    const key = `${spec.flags}\0${spec.pattern}`;
+    const key = `${spec.flags.length}:${spec.flags}:${spec.pattern}`;
     let idx = keyToIdx.get(key);
     if (idx === undefined) { idx = unique.length; keyToIdx.set(key, idx); unique.push(spec); }
     mapping.push(idx);
   }
-  const uniqueResults = new Array<RegexResult>(unique.length);
-  const allIndices = unique.map((_, i) => i);
+  const uniqueResults = new Array<RegexResult>(unique.length), allIndices = unique.map((_, i) => i);
   const shards = unique.length >= 8 && document.length >= 8_000 && MAX_REGEX_WORKERS > 1 ? Math.min(MAX_REGEX_WORKERS, Math.ceil(unique.length / 4)) : 1;
-  if (shards === 1) {
-    await runBatchSlice(document, unique, allIndices, uniqueResults, signal);
-  } else {
-    const size = Math.ceil(allIndices.length / shards);
-    const jobs: Promise<void>[] = [];
-    for (let s = 0; s < allIndices.length; s += size) jobs.push(runBatchSlice(document, unique, allIndices.slice(s, s + size), uniqueResults, signal));
-    await Promise.all(jobs);
-  }
+  const size = Math.ceil(allIndices.length / shards), jobs: Promise<void>[] = [];
+  for (let s = 0; s < allIndices.length; s += size) jobs.push(runBatchSlice(document, unique, allIndices.slice(s, s + size), uniqueResults, signal, timeoutMs));
+  await Promise.all(jobs);
   return mapping.map((idx) => ({ ...uniqueResults[idx], candidates: [...uniqueResults[idx].candidates] }));
 }
 

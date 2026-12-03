@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { SUBJECT_CRITERIA } from "../dist/lib.js";
 import { createServer as createVerdictServer } from "../dist/server.js";
 import { createVerdictRuntime } from "../dist/provider.js";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
@@ -79,6 +79,8 @@ const localEnv = (port, overrides = {}) => ({
   JEV_API_BASE_URL: `http://127.0.0.1:${port}/v1/systemone`,
   ...overrides,
 });
+
+describe("verdict-mcp mock suite", { concurrency: 4 }, () => {
 
 test("initialize sends instructions naming every tool, and the skill lists the same tools", async () => {
   await withMock({}, async (client) => {
@@ -419,35 +421,37 @@ test("an oversized non-2xx error body is aborted by the byte ceiling without ret
 });
 
 test("the retry allowlist is 408, 409, 429, and 500 through 599", async () => {
-  for (const status of [408, 409, 429, 500, 503, 599]) {
-    await withMock(
-      (request) => ({ relation_claim0: pick("supports", Object.keys(request.questions.relation_claim0.criteria)) }),
+  await Promise.all([
+    ...[408, 409, 429, 500, 503, 599].map((status) =>
+      withMock(
+        (request) => ({ relation_claim0: pick("supports", Object.keys(request.questions.relation_claim0.criteria)) }),
+        async (client, requests) => {
+          const result = await client.callTool({
+            name: "verdict_verify",
+            arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
+          });
+          assert.notEqual(result.isError, true, `status ${status} should retry`);
+          assert.equal(requests.length, 2);
+        },
+        localEnv,
+        { status: (count) => (count === 1 ? status : 200) },
+      ),
+    ),
+    withMock(
+      {},
       async (client, requests) => {
         const result = await client.callTool({
           name: "verdict_verify",
           arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
         });
-        assert.notEqual(result.isError, true, `status ${status} should retry`);
-        assert.equal(requests.length, 2);
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, /600/);
+        assert.equal(requests.length, 1);
       },
       localEnv,
-      { status: (count) => (count === 1 ? status : 200) },
-    );
-  }
-  await withMock(
-    {},
-    async (client, requests) => {
-      const result = await client.callTool({
-        name: "verdict_verify",
-        arguments: { claims: ["The patch is ready"], evidence: "The tests pass" },
-      });
-      assert.equal(result.isError, true);
-      assert.match(result.content[0].text, /600/);
-      assert.equal(requests.length, 1);
-    },
-    localEnv,
-    { status: 600, raw: JSON.stringify({ error: "not a real status class" }) },
-  );
+      { status: 600, raw: JSON.stringify({ error: "not a real status class" }) },
+    ),
+  ]);
 });
 
 test("local endpoint rejects a non-object answers envelope and fails closed on an empty one", async () => {
@@ -2631,12 +2635,14 @@ test("shadow mode leaves screens with a purpose alone, and refuses a server with
 
 test("shadow mode refuses to start without a score log, with an isolated base, or with an unknown value", async () => {
   const base = { JEV_API_KEY: "k", JEV_API_BASE_URL: "http://127.0.0.1:9/v1/systemone" };
-  assert.match(await startupError({ ...base, VERDICT_MCP_SCREEN_SIDE: "shadow" }), /needs VERDICT_MCP_SCORE_LOG/);
-  assert.match(
-    await startupError({ ...base, VERDICT_MCP_SCREEN_SIDE: "shadow", VERDICT_MCP_SCORE_LOG: "/tmp/verdict-shadow-x.jsonl", VERDICT_MCP_DECISION_MODE: "isolated" }),
-    /separate-mode base/,
-  );
-  assert.match(await startupError({ ...base, VERDICT_MCP_SCREEN_SIDE: "live" }), /must be unset, off, or shadow/);
+  const [noLog, isolatedBase, unknownMode] = await Promise.all([
+    startupError({ ...base, VERDICT_MCP_SCREEN_SIDE: "shadow" }),
+    startupError({ ...base, VERDICT_MCP_SCREEN_SIDE: "shadow", VERDICT_MCP_SCORE_LOG: "/tmp/verdict-shadow-x.jsonl", VERDICT_MCP_DECISION_MODE: "isolated" }),
+    startupError({ ...base, VERDICT_MCP_SCREEN_SIDE: "live" }),
+  ]);
+  assert.match(noLog, /needs VERDICT_MCP_SCORE_LOG/);
+  assert.match(isolatedBase, /separate-mode base/);
+  assert.match(unknownMode, /must be unset, off, or shadow/);
 });
 
 test("real stdio subprocess executes a full tool round-trip over JSON-RPC", async () => {
@@ -2671,4 +2677,6 @@ test("real stdio subprocess executes a full tool round-trip over JSON-RPC", asyn
     http.closeAllConnections();
     await new Promise((r) => http.close(r));
   }
+});
+
 });

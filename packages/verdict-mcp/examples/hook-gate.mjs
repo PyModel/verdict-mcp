@@ -145,12 +145,12 @@ function parseArgs(argv) {
   return options;
 }
 
-export async function closeTransport(transport) {
+export async function closeTransport(transport, graceMs = 2_500) {
   if (!transport) return;
   const pid = transport.pid;
   const kill = () => { if (pid) { try { process.kill(pid, "SIGKILL"); } catch {} } };
   let timer;
-  const deadline = new Promise((resolve) => { timer = setTimeout(() => { kill(); resolve(); }, 2_500); });
+  const deadline = new Promise((resolve) => { timer = setTimeout(() => { kill(); resolve(); }, graceMs); });
   try { await Promise.race([transport.close(), deadline]); } catch { kill(); }
   finally { clearTimeout(timer); }
 }

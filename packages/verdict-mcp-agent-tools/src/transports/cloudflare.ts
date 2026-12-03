@@ -1,5 +1,5 @@
 import type { BuiltinDriver } from "../types.js";
-import { fetchBounded, isRecord, parseJsonSafe, readUsage } from "./http.js";
+import { isRecord, parseJsonSafe, postJson, readUsage } from "./http.js";
 
 export const cloudflare: BuiltinDriver = {
   name: "cloudflare",
@@ -13,13 +13,7 @@ export const cloudflare: BuiltinDriver = {
       name: this.name,
       async ask({ state, questions, model, signal }) {
         const slug = model.startsWith("typesafe/") ? model : `typesafe/${model === "jev-latest" ? "jev" : model}`;
-        let res;
-        try {
-          res = await fetchBounded(url, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: slug, input: { state, questions } }) }, signal);
-        } catch {
-          if (signal.aborted) throw signal.reason;
-          throw new Error("Cloudflare AI run HTTP unavailable (network error; 0 response bytes)");
-        }
+        const res = await postJson(url, { Authorization: `Bearer ${token}` }, { model: slug, input: { state, questions } }, signal, "Cloudflare AI run HTTP unavailable (network error; 0 response bytes)");
         const fail = (why: string, status?: number) => Object.assign(new Error(`Cloudflare AI run HTTP ${res.response.status} (${why}; ${res.byteLength} response bytes)`), status ? { status } : {});
         if (!res.response.ok) throw fail("request failed", res.response.status);
         const body = parseJsonSafe(res.text);
