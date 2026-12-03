@@ -58,6 +58,8 @@ test("the bin entry prints its version and help without booting", async () => {
 
   const help = await run(["--help"]);
   assert.match(help, /Usage:\n\s+verdict-mcp/);
+  assert.match(help, /--upgrade/);
+  assert.match(help, /VERDICT_MCP_NO_UPDATE_CHECK/);
   assert.match(help, /verdict_gate/);
   assert.match(help, /VERDICT_MCP_MODEL/);
   assert.doesNotMatch(help, /\[verdict-mcp\] ready/);

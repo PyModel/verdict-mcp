@@ -21,14 +21,15 @@ your agent or harness still owns policy.
 ## Install
 
 ```bash
-npx -y @pymodel/verdict-mcp
+npx -y @pymodel/verdict-mcp@latest
 ```
 
-Or install the binary:
+Or install globally for instant offline startup (checks for new releases once every 24 hours in the background and prints a stderr notice when an update is available):
 
 ```bash
 npm install -g @pymodel/verdict-mcp
 verdict-mcp
+verdict-mcp --upgrade
 ```
 
 Requires **Node.js 22 or newer**.
@@ -49,7 +50,7 @@ and reports `pplx-decider-flash-v1.3` in every response.
   "mcpServers": {
     "verdict": {
       "command": "npx",
-      "args": ["-y", "@pymodel/verdict-mcp"],
+      "args": ["-y", "@pymodel/verdict-mcp@latest"],
       "env": {
         "JEV_API_BASE_URL": "http://127.0.0.1:8012/v1/systemone"
       }
@@ -57,6 +58,8 @@ and reports `pplx-decider-flash-v1.3` in every response.
   }
 }
 ```
+
+Use `@pymodel/verdict-mcp@latest` with `npx` to pull new releases automatically on fresh sessions, or install globally (`npm install -g @pymodel/verdict-mcp`) and set `"command": "verdict-mcp"` for zero registry latency and offline startup (`verdict-mcp --upgrade` to update).
 
 The server speaks MCP over stdio by default and exposes tools named `verdict_*`.
 
@@ -104,6 +107,7 @@ Full arguments, output shapes, limits, and failure modes:
 | `VERDICT_MCP_DECISION_MODE` | **Experimental**: may change or be removed after 2027-03-31. `isolated` asks the local Verdict server to read each input once for all of a tool's questions: much faster for many questions about a long text, but a few answers shift slightly. `separate`, the server default, answers each question on its own. Unset sends no mode. `usage.mode` in each result shows which mode the server used; a server without isolated mode omits it and answers in separate mode. |
 | `VERDICT_MCP_SCORE_LOG` | **Experimental**, off by default; may change or be removed after 2027-03-31. Absolute path of a JSON Lines file. Each `verdict_screen` that returns a result, `ok` or `invalid_response`, appends its status, probabilities, action, thresholds, provider, model, mode, and the size of its input (`chars`, `images`); a call that fails upstream writes no record. The screened text, purpose and images are never written. The file is created with mode 600. A failed write warns once on stderr and never fails the screen; a relative path stops the server at startup. |
 | `VERDICT_MCP_SCREEN_SIDE` | **Experimental**, off by default; may change or be removed after 2027-03-31. `shadow` logs a learned side score for each `verdict_screen` on text with no purpose and no images, and never changes the result. After the screen returns, one extra isolated-mode request asks the screen's own questions plus six frozen side questions. Its score, the threshold and the action it would have taken go to `VERDICT_MCP_SCORE_LOG`, joined to the screen's record by `screen_id`; the text is never written. At most one shadow request runs at a time. It starts only after 3 s with no other request in flight, and only when recent traffic suggests it will finish before the next request; up to 8 wait, and any more are logged as `dropped`. `shadow` needs `VERDICT_MCP_SCORE_LOG`, the local Verdict server, and `VERDICT_MCP_DECISION_MODE` unset or `separate`; otherwise the server stops at startup. `off`, or unset, sends nothing extra. A screen that arrives while a shadow request runs shares the GPU with it: see [Shadow mode cost](#shadow-mode-cost). |
+| `VERDICT_MCP_NO_UPDATE_CHECK` | Set to `1` to disable the non-blocking 24h background npm update notice (automatically off in `CI` and offline-safe) |
 | `VERDICT_MCP_TRANSPORT` | Set to `http` to start the HTTP transport instead of stdio |
 
 ### Shadow mode cost
