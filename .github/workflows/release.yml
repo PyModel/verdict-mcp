@@ -50,16 +50,23 @@ jobs:
           branches=$(node -e 'const prs = JSON.parse(process.env.PRS_JSON || "[]"); for (const b of new Set(prs.map((p) => p?.headBranchName).filter(Boolean))) console.log(b);')
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          failed=0
           for BRANCH in $branches; do
-            git fetch origin "$BRANCH"
-            git checkout -B "$BRANCH" "origin/$BRANCH"
-            node scripts/sync-workspace-versions.mjs
-            if ! git diff --quiet; then
-              git commit -am "chore: sync workspace versions for the release"
-              git push origin "HEAD:$BRANCH"
+            if git fetch origin "$BRANCH" && git checkout -B "$BRANCH" "origin/$BRANCH" && node scripts/sync-workspace-versions.mjs; then
+              if ! git diff --quiet; then
+                if ! (git commit -am "chore: sync workspace versions for the release" && git push origin "HEAD:$BRANCH"); then
+                  failed=1
+                  continue
+                fi
+              fi
+              if ! gh workflow run ci.yml --ref "$BRANCH" --repo "$GITHUB_REPOSITORY"; then
+                failed=1
+              fi
+            else
+              failed=1
             fi
-            gh workflow run ci.yml --ref "$BRANCH" --repo "$GITHUB_REPOSITORY"
           done
+          exit "$failed"
 
   publish:
     needs: release-please
