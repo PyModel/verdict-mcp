@@ -1,11 +1,8 @@
 #!/usr/bin/env node
 import { createRequire } from "node:module";
-import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { createServer, MODEL } from "./server.js";
 
 const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
 const argv = process.argv.slice(2);
-
 const HELP = `verdict-mcp ${version}
 
 Local judgment tools for coding agents, over MCP.
@@ -26,6 +23,7 @@ Environment:
   VERDICT_MCP_DECISION_MODE  separate | isolated (local Verdict server only; experimental)
   VERDICT_MCP_SCORE_LOG      Absolute JSONL path for verdict_screen scores, no text (experimental)
   VERDICT_MCP_SCREEN_SIDE    off | shadow: log a learned side score per screen, never acting on it (experimental)
+  VERDICT_MCP_CACHE_TTL_MS   Optional positive ms TTL for opt-in exact-call cache (default: 0, off)
   VERDICT_MCP_TRANSPORT      Set to http for the HTTP transport
   VERDICT_MCP_AUTH_TOKEN     Required for a non-loopback HTTP bind
 
@@ -34,15 +32,15 @@ Tools:
   verdict_rerank   verdict_classify verdict_decide   verdict_compare
   verdict_extract  verdict_audit    verdict_review   verdict_gate`;
 
-if (argv.includes("--version") || argv.includes("-v")) {
-  console.log(version);
-} else if (argv.includes("--help") || argv.includes("-h")) {
-  console.log(HELP);
-} else if (argv.includes("--http") || process.env.VERDICT_MCP_TRANSPORT === "http") {
-  const { serveHttp } = await import("./http.js");
-  const { url } = await serveHttp(() => createServer());
-  console.error(`[verdict-mcp] ready — model ${MODEL}, stateless HTTP at ${url}`);
-} else {
-  serveStdio(() => createServer({ readImageFiles: true }));
-  console.error(`[verdict-mcp] ready — model ${MODEL}`);
+if (argv.includes("--version") || argv.includes("-v")) console.log(version);
+else if (argv.includes("--help") || argv.includes("-h")) console.log(HELP);
+else {
+  const { createServer, defaultRuntime, MODEL, serveHttp, serveStdio } = await import("./cli-runtime.js");
+  if (argv.includes("--http") || process.env.VERDICT_MCP_TRANSPORT === "http") {
+    const { url } = await serveHttp(() => createServer({ runtime: defaultRuntime }), process.env, () => defaultRuntime.close());
+    console.error(`[verdict-mcp] ready — model ${MODEL}, stateless HTTP at ${url}`);
+  } else {
+    serveStdio(() => createServer({ readImageFiles: true, runtime: defaultRuntime }));
+    console.error(`[verdict-mcp] ready — model ${MODEL}`);
+  }
 }

@@ -448,7 +448,7 @@ test("typesafe transport retries retriable statuses, honors Retry-After, and rep
   });
 });
 
-test("typesafe transport retries 408/409, parses HTTP-date Retry-After, and caps long hints", async () => {
+test("typesafe transport retries 408/409, parses HTTP-date Retry-After, and caps long hints", async (t) => {
   const driver = typesafe.create({ TYPESAFE_API_KEY: "ts-secret" });
   const ok = () => Response.json({ answers, usage, model: "jev-1.13.0" });
 
@@ -463,31 +463,44 @@ test("typesafe transport retries 408/409, parses HTTP-date Retry-After, and caps
   });
   assert.equal(calls, 2);
 
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2026, 11, 3, 12, 0, 0) });
+  const flush = () => new Promise((r) => setImmediate(r));
+  const tickUntil = async (promise, stepMs, maxSteps) => {
+    let settled = false;
+    promise.finally(() => { settled = true; });
+    await flush();
+    for (let i = 0; i < maxSteps && !settled; i++) {
+      t.mock.timers.tick(stepMs);
+      await flush();
+    }
+    return settled;
+  };
+
   calls = 0;
   const past = new Date(Date.now() - 60_000).toUTCString();
   await withFetch(async () => { calls++; return calls < 2 ? new Response("{}", { status: 429, headers: { "retry-after": past } }) : ok(); }, async () => {
-    const started = Date.now();
-    assert.equal((await askJev(driver, input)).ok, true);
-    assert.ok(Date.now() - started < 200, "expired Retry-After date retries immediately");
+    const res = await askJev(driver, input);
+    assert.equal(res.ok, true);
   });
   assert.equal(calls, 2);
 
   calls = 0;
-  const soon = new Date(Date.now() + 1_700).toUTCString();
+  const soon = new Date(Date.now() + 2_000).toUTCString();
   await withFetch(async () => { calls++; return calls < 2 ? new Response("{}", { status: 429, headers: { "retry-after": soon } }) : ok(); }, async () => {
-    const started = Date.now();
-    assert.equal((await askJev(driver, input)).ok, true);
-    assert.ok(Date.now() - started >= 500, "future Retry-After date delays the retry");
+    const pending = askJev(driver, input);
+    assert.equal(await tickUntil(pending, 100, 19), false, "future Retry-After date delays the retry");
+    assert.equal(await tickUntil(pending, 100, 5), true, "future Retry-After date resolves once due");
+    assert.equal((await pending).ok, true);
   });
   assert.equal(calls, 2);
 
   calls = 0;
   const far = new Date(Date.now() + 60_000).toUTCString();
   await withFetch(async () => { calls++; return calls < 2 ? new Response("{}", { status: 429, headers: { "retry-after": far } }) : ok(); }, async () => {
-    const started = Date.now();
-    assert.equal((await askJev(driver, input)).ok, true);
-    const elapsed = Date.now() - started;
-    assert.ok(elapsed >= 4_700 && elapsed <= 5_700, `Retry-After capped at 5s (took ${elapsed}ms)`);
+    const pending = askJev(driver, input);
+    assert.equal(await tickUntil(pending, 100, 49), false, "Retry-After waits at least 4.9s");
+    assert.equal(await tickUntil(pending, 100, 5), true, "Retry-After capped at 5s");
+    assert.equal((await pending).ok, true);
   });
   assert.equal(calls, 2);
 });

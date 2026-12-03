@@ -1,41 +1,130 @@
-import { imageSupportError, resolveTransport } from "@pymodel/verdict-mcp-agent-tools";
-import { isRecord } from "./lib.js";
+import { createHash } from "node:crypto";
+import { imageSupportError, resolveTransport, type Env, type JevTransport } from "@pymodel/verdict-mcp-agent-tools";
+import { closeRegexWorkers, isRecord } from "./lib.js";
+import { logScreenScore, scoreLogPath } from "./score-log.js";
+import { ShadowRunner, screenSideMode } from "./screen-side.js";
 
-export interface JevReply {
-  answers: Record<string, unknown>;
-  usage: { input_tokens: number; output_tokens: number; mode?: string };
-  provider: string;
-  model: string;
+export interface JevReply { answers: Record<string, unknown>; usage: { input_tokens: number; output_tokens: number; mode?: string }; provider: string; model: string; cached?: boolean }
+export interface VerdictRuntimeOptions { shadowQuietMs?: number; cacheTtlMs?: number }
+export interface VerdictRuntime {
+  readonly model: string;
+  readonly scoreLog: string | undefined;
+  readonly shadow: ShadowRunner | undefined;
+  ask(state: unknown, questions: Record<string, unknown>, signal: AbortSignal | undefined, images?: readonly string[], client?: string, mode?: "isolated"): Promise<JevReply>;
+  close(): void;
 }
 
-export async function askJev(
-  state: unknown,
-  questions: Record<string, unknown>,
-  model: string,
-  signal: AbortSignal | undefined,
-  images: readonly string[] = [],
-  client?: string,
-  mode?: "isolated",
-): Promise<JevReply> {
-  const transport = resolveTransport(process.env);
-  const unsupported = imageSupportError(transport, images);
-  if (unsupported) throw new Error(unsupported);
-  const reply = await transport.ask({
-    state,
-    questions,
-    model,
-    signal: signal ?? new AbortController().signal,
-    ...(images.length ? { images } : {}),
-    ...(client ? { client } : {}),
-    ...(mode ? { mode } : {}),
-  });
-  if (!isRecord(reply.answers)) {
-    throw new Error(`Jev provider ${transport.name} returned a response without an answers object`);
+const ENV_KEYS = [
+  "JEV_PROVIDER", "JEV_API_BASE_URL", "JEV_API_KEY", "VERDICT_MCP_DECISION_MODE", "VERDICT_MCP_CLIENT",
+  "VERDICT_MCP_REQUEST_TIMEOUT_MS", "VERDICT_MCP_MAX_ATTEMPTS", "TYPESAFE_API_KEY", "TYPESAFE_BASE_URL",
+  "OPENROUTER_API_KEY", "JEV_CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID",
+  "AI_GATEWAY_API_KEY", "JEV_VERCEL_ZERO_DATA_RETENTION",
+] as const;
+
+const MAX_CACHE_ENTRIES = 256, MAX_CACHE_BYTES = 8 * 1024 * 1024;
+const envSig = (env: Env) => ENV_KEYS.map((k) => `${k}=${env[k] ?? ""}`).join("\0");
+const hashKey = (sig: string, model: string, mode: string | undefined, state: unknown, questions: Record<string, unknown>, images: readonly string[]) => {
+  const h = createHash("sha256").update(sig).update("\0").update(model).update("\0").update(mode ?? "").update("\0").update(JSON.stringify(state) ?? "undefined").update("\0").update(JSON.stringify(questions) ?? "undefined");
+  for (const img of images) h.update("\0").update(img);
+  return h.digest("base64url");
+};
+
+export function createVerdictRuntime(env: Env = process.env, opts: VerdictRuntimeOptions = {}): VerdictRuntime {
+  const model = env.VERDICT_MCP_MODEL ?? "jev-latest";
+  const scoreLog = scoreLogPath(env);
+  const sideMode = screenSideMode(env);
+  const rawTtl = opts.cacheTtlMs ?? Number(env.VERDICT_MCP_CACHE_TTL_MS ?? 0);
+  const cacheTtlMs = Number.isFinite(rawTtl) && rawTtl > 0 ? rawTtl : 0;
+
+  let cachedSig = "", cachedTransport: JevTransport | undefined;
+  const getTransport = () => {
+    const sig = envSig(env);
+    if (!cachedTransport || sig !== cachedSig) { cachedTransport = resolveTransport(env); cachedSig = sig; }
+    return { transport: cachedTransport, sig };
+  };
+
+  if (sideMode === "shadow") {
+    if (!scoreLog) throw new Error("VERDICT_MCP_SCREEN_SIDE=shadow needs VERDICT_MCP_SCORE_LOG: shadow scores are only written there.");
+    if (getTransport().transport.name !== "local") throw new Error("VERDICT_MCP_SCREEN_SIDE=shadow needs the local Verdict server, which serves isolated mode.");
+    const dm = env.VERDICT_MCP_DECISION_MODE?.trim();
+    if (dm && dm !== "separate") throw new Error("VERDICT_MCP_SCREEN_SIDE=shadow needs verdict_screen's separate-mode base: leave VERDICT_MCP_DECISION_MODE unset or set it to separate.");
   }
+
+  const inflight = new Map<string, { promise: Promise<JevReply>; controller: AbortController; waiters: number }>();
+  const cache = new Map<string, { reply: JevReply; expiresAt: number; bytes: number }>();
+  let cacheBytes = 0;
+
+  const execute = async (state: unknown, questions: Record<string, unknown>, signal: AbortSignal | undefined, images: readonly string[] = [], client?: string, mode?: "isolated"): Promise<JevReply> => {
+    if (signal?.aborted) throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+    const { transport, sig } = getTransport();
+    const unsupported = imageSupportError(transport, images);
+    if (unsupported) throw new Error(unsupported);
+    const key = hashKey(sig, model, mode, state, questions, images);
+    if (cacheTtlMs > 0) {
+      const hit = cache.get(key);
+      if (hit && Date.now() < hit.expiresAt) {
+        cache.delete(key); cache.set(key, hit);
+        return { ...hit.reply, usage: { input_tokens: 0, output_tokens: 0, ...(hit.reply.usage.mode ? { mode: hit.reply.usage.mode } : {}) }, cached: true };
+      }
+      if (hit) { cacheBytes -= hit.bytes; cache.delete(key); }
+    }
+    const callUpstream = async (upstreamSignal: AbortSignal): Promise<JevReply> => {
+      const reply = await transport.ask({ state, questions, model, signal: upstreamSignal, ...(images.length ? { images } : {}), ...(client ? { client } : {}), ...(mode ? { mode } : {}) });
+      if (!isRecord(reply.answers)) throw new Error(`Jev provider ${transport.name} returned a response without an answers object`);
+      const formatted: JevReply = { answers: reply.answers, usage: typeof reply.mode === "string" ? { ...reply.usage, mode: reply.mode } : reply.usage, provider: transport.name, model: reply.model };
+      if (cacheTtlMs > 0) {
+        const bytes = Buffer.byteLength(JSON.stringify(formatted));
+        if (bytes <= MAX_CACHE_BYTES / 4) {
+          const prev = cache.get(key);
+          if (prev) { cacheBytes -= prev.bytes; cache.delete(key); }
+          cache.set(key, { reply: formatted, expiresAt: Date.now() + cacheTtlMs, bytes });
+          cacheBytes += bytes;
+          while (cache.size > MAX_CACHE_ENTRIES || cacheBytes > MAX_CACHE_BYTES) {
+            const oldest = cache.keys().next().value;
+            if (oldest === undefined) break;
+            cacheBytes -= cache.get(oldest)!.bytes;
+            cache.delete(oldest);
+          }
+        }
+      }
+      return formatted;
+    };
+    let entry = inflight.get(key);
+    if (!entry) {
+      const controller = new AbortController();
+      entry = { promise: callUpstream(controller.signal).finally(() => inflight.delete(key)), controller, waiters: 0 };
+      inflight.set(key, entry);
+    }
+    entry.waiters++;
+    if (!signal) return entry.promise.finally(() => { entry!.waiters--; });
+    return new Promise<JevReply>((resolve, reject) => {
+      let done = false;
+      const finish = (cb: () => void, abortIfEmpty = false) => {
+        if (done) return;
+        done = true;
+        signal.removeEventListener("abort", onAbort);
+        entry!.waiters--;
+        if (abortIfEmpty && entry!.waiters === 0) entry!.controller.abort(signal.reason);
+        cb();
+      };
+      const onAbort = () => finish(() => reject(signal.reason), true);
+      if (signal.aborted) { onAbort(); return; }
+      signal.addEventListener("abort", onAbort, { once: true });
+      entry!.promise.then((res) => finish(() => resolve(res)), (err) => finish(() => reject(err)));
+    });
+  };
+
+  const shadow = sideMode === "shadow"
+    ? new ShadowRunner({
+        ask: (state, questions, signal) => execute(state, questions, signal, [], "verdict-mcp shadow", "isolated"),
+        log: (s) => logScreenScore(scoreLog, s),
+        ...(opts.shadowQuietMs !== undefined ? { quietMs: opts.shadowQuietMs } : {}),
+      })
+    : undefined;
+
   return {
-    answers: reply.answers,
-    usage: typeof reply.mode === "string" ? { ...reply.usage, mode: reply.mode } : reply.usage,
-    provider: transport.name,
-    model: reply.model,
+    model, scoreLog, shadow,
+    ask: (state, questions, signal, images, client, mode) => shadow && mode !== "isolated" ? shadow.foregroundCall(() => execute(state, questions, signal, images, client, mode)) : execute(state, questions, signal, images, client, mode),
+    close: () => { shadow?.close(); cache.clear(); cacheBytes = 0; closeRegexWorkers(); },
   };
 }

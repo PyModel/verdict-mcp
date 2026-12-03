@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { SUBJECT_CRITERIA } from "../dist/lib.js";
+import { createServer as createVerdictServer } from "../dist/server.js";
+import { createVerdictRuntime } from "../dist/provider.js";
 import { test } from "node:test";
-import { Client } from "@modelcontextprotocol/client";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 const serverPath = fileURLToPath(new URL("../dist/index.js", import.meta.url));
@@ -50,21 +52,23 @@ async function withMock(answers, fn, extraEnv = {}, response = {}) {
     http.listen(0, "127.0.0.1", resolve);
   });
   const port = http.address().port;
+  const env = {
+    JEV_API_KEY: "test-key",
+    JEV_API_BASE_URL: `http://127.0.0.1:${port}/v1/systemone`,
+    ...(typeof extraEnv === "function" ? extraEnv(port) : extraEnv),
+  };
+  const runtime = createVerdictRuntime(env, { shadowQuietMs: 0 });
+  const mcpServer = createVerdictServer({ readImageFiles: true, runtime });
   const client = new Client({ name: "verdict-mcp-mock-e2e", version: "0.1.0" });
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [serverPath],
-    env: {
-      JEV_API_KEY: "test-key",
-      JEV_API_BASE_URL: `http://127.0.0.1:${port}/v1/systemone`,
-      ...(typeof extraEnv === "function" ? extraEnv(port) : extraEnv),
-    },
-  });
-  await client.connect(transport);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await mcpServer.connect(serverTransport);
+  await client.connect(clientTransport);
   try {
     return await fn(client, requests);
   } finally {
     await client.close();
+    await mcpServer.close();
+    runtime.close();
     http.close();
     http.closeAllConnections();
   }
@@ -2570,4 +2574,38 @@ test("shadow mode refuses to start without a score log, with an isolated base, o
     /separate-mode base/,
   );
   assert.match(await startupError({ ...base, VERDICT_MCP_SCREEN_SIDE: "live" }), /must be unset, off, or shadow/);
+});
+
+test("real stdio subprocess executes a full tool round-trip over JSON-RPC", async () => {
+  const http = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        answers: {
+          injection: { noul: 0.02, probabilities: { true: 0.02, false: 0.98 } },
+          substance: { noul: 0.95, probabilities: { true: 0.95, false: 0.05 } },
+        },
+        usage: { input_tokens: 12, output_tokens: 4 },
+      }));
+    });
+  });
+  await new Promise((r) => http.listen(0, "127.0.0.1", r));
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [serverPath],
+    env: { PATH: process.env.PATH ?? "", JEV_API_BASE_URL: `http://127.0.0.1:${http.address().port}/v1/systemone` },
+    stderr: "pipe",
+  });
+  const client = new Client({ name: "stdio-smoke", version: "1.0.0" });
+  try {
+    await client.connect(transport);
+    const body = payload(await client.callTool({ name: "verdict_screen", arguments: { text: "plain release summary" } }));
+    assert.equal(body.recommendation.action, "pass");
+  } finally {
+    await client.close().catch(() => {});
+    await transport.close().catch(() => {});
+    http.closeAllConnections();
+    await new Promise((r) => http.close(r));
+  }
 });
