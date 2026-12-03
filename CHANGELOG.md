@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0](https://github.com/PyModel/verdict-mcp/compare/v0.7.0...v0.8.0) (2026-12-03)
+
+
+### Features
+
+* **cli:** add 24h background update notice, --upgrade, and [@latest](https://github.com/latest) npx docs ([#28](https://github.com/PyModel/verdict-mcp/issues/28)) ([42a04d5](https://github.com/PyModel/verdict-mcp/commit/42a04d54a670b9c07647894818115b5e6daf76ef))
+
 ## [0.7.0](https://github.com/PyModel/verdict-mcp/compare/v0.6.0...v0.7.0) (2026-12-03)
 
 
