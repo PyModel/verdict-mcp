@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0](https://github.com/PyModel/verdict-mcp/compare/v0.8.0...v0.9.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **release:** use separate release PRs so root-only releases tag and publish ([#30](https://github.com/PyModel/verdict-mcp/issues/30)) ([e8b5f17](https://github.com/PyModel/verdict-mcp/commit/e8b5f1793b26d31ce356e05a257d1fc52f4d6984))
+
 ## [0.8.0](https://github.com/PyModel/verdict-mcp/compare/v0.7.0...v0.8.0) (2026-12-03)
 
 
