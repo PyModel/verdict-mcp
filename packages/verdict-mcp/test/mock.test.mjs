@@ -87,9 +87,7 @@ test("initialize sends instructions naming every tool, and the skill lists the s
     const skill = readFileSync(fileURLToPath(new URL("../skills/verdict/SKILL.md", import.meta.url)), "utf8");
     const includeTools = JSON.parse(skill.match(/includeTools: (\[.*\])/)[1]).sort();
     assert.ok(instructions.length > 0 && instructions.length < 2000, `instructions length ${instructions.length}`);
-    assert.match(instructions, /download and run the Verdict app/);
-    assert.match(instructions, /local decider model/);
-    assert.match(instructions, /https:\/\/github\.com\/PyModel\/verdict/);
+    assert.equal(instructions.includes("download and run the Verdict app"), false);
     assert.deepEqual(includeTools, names);
     for (const name of names) {
       assert.match(instructions, new RegExp(`\\b${name}\\b`), `instructions omit ${name}`);
@@ -760,7 +758,7 @@ test("unreachable local endpoint, 503 no-model, and 404 route errors guide the a
       });
       assert.equal(unreachable.isError, true);
       assert.match(unreachable.content[0].text, /Could not reach the local Verdict endpoint/);
-      assert.match(unreachable.content[0].text, /Tell the user they must download and run the Verdict app/);
+      assert.match(unreachable.content[0].text, /Action required: tell the user they must download and run the Verdict app/);
       assert.match(unreachable.content[0].text, /local decider model/);
       assert.match(unreachable.content[0].text, /https:\/\/github\.com\/PyModel\/verdict/);
       assert.equal(unreachable.content[0].text.includes("secret-should-not-leak"), false);
@@ -781,7 +779,7 @@ test("unreachable local endpoint, 503 no-model, and 404 route errors guide the a
         });
         assert.equal(res.isError, true);
         assert.match(res.content[0].text, pattern);
-        assert.match(res.content[0].text, /Tell the user they must download and run the Verdict app/);
+        assert.match(res.content[0].text, /Action required: tell the user they must download and run the Verdict app/);
         assert.match(res.content[0].text, /local decider model/);
         assert.equal(res.content[0].text.includes("INTERNAL_SECRET_BODY"), false);
       },
@@ -789,6 +787,20 @@ test("unreachable local endpoint, 503 no-model, and 404 route errors guide the a
       { status, raw: JSON.stringify({ error: "INTERNAL_SECRET_BODY" }) },
     );
   }
+
+  await withMock(
+    () => ({ p_proposition0: { noul: 0.95 } }),
+    async (client) => {
+      const first = await client.callTool({ name: "verdict_noul", arguments: { propositions: ["2 + 2 = 4"] } });
+      assert.equal(first.isError, true);
+      assert.match(first.content[0].text, /Jev endpoint 503/);
+      const second = await client.callTool({ name: "verdict_noul", arguments: { propositions: ["2 + 2 = 4"] } });
+      assert.notEqual(second.isError, true);
+      assert.equal(payload(second).results[0].label, "likely");
+    },
+    (port) => localEnv(port, { VERDICT_MCP_MAX_ATTEMPTS: "1", VERDICT_MCP_CACHE_TTL_MS: "30000" }),
+    { status: (count) => (count === 1 ? 503 : 200) },
+  );
 });
 
 test("rejects a non-HTTP endpoint before making a request", async () => {

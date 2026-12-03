@@ -22,7 +22,7 @@ const ENV_KEYS = [
 ] as const;
 
 export const VERDICT_APP_URL = "https://github.com/PyModel/verdict";
-export const VERDICT_SETUP_HINT = `Tell the user they must download and run the Verdict app (${VERDICT_APP_URL}) with a local decider model (for example Decider Flash v1.3) and point JEV_API_BASE_URL at its running endpoint (such as http://127.0.0.1:8012/v1/systemone or /v1/decisions) so verdict-mcp can work properly.`;
+export const VERDICT_SETUP_HINT = `Action required: tell the user they must download and run the Verdict app (${VERDICT_APP_URL}) with a local decider model (for example Decider Flash v1.3) and point JEV_API_BASE_URL at its running endpoint (such as http://127.0.0.1:8012/v1/systemone or /v1/decisions) so verdict-mcp can work properly.`;
 
 const UNREACHABLE_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EHOSTUNREACH", "EAI_AGAIN", "ECONNRESET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_SOCKET"]);
 
