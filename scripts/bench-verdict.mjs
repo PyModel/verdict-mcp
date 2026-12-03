@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { runChild } from "./bench-child.mjs";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -32,20 +32,6 @@ async function bench(fn, { warmup = 2, runs = 10 } = {}) {
     samples.push(performance.now() - t0);
   }
   return stats(samples);
-}
-
-function runChild(cmd, args, { input = null, env = {} } = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd: repoRoot, env: { PATH: process.env.PATH, ...env } });
-    let out = "";
-    let err = "";
-    child.stdout.on("data", (c) => (out += c));
-    child.stderr.on("data", (c) => (err += c));
-    child.on("error", reject);
-    child.on("close", (code) => resolve({ code, out, err }));
-    if (input !== null) child.stdin.end(input);
-    else child.stdin.end();
-  });
 }
 
 async function benchExtract() {

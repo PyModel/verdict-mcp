@@ -27,7 +27,7 @@
   "scripts": {
     "build": "npm run build -w @pymodel/verdict-mcp-agent-tools && npm run build -w @pymodel/verdict-mcp",
     "typecheck": "npm run build -w @pymodel/verdict-mcp-agent-tools && npm run typecheck -w @pymodel/verdict-mcp-agent-tools && npm run typecheck -w @pymodel/verdict-mcp",
-    "test": "npm test -w @pymodel/verdict-mcp-agent-tools && npm test -w @pymodel/verdict-mcp",
+    "test": "node --test scripts/bench-child.test.mjs && npm test -w @pymodel/verdict-mcp-agent-tools && npm test -w @pymodel/verdict-mcp",
     "test:e2e": "npm run test:e2e -w @pymodel/verdict-mcp",
     "pretest:baseline": "node -e \"if (!process.env.JEV_API_BASE_URL?.trim()) { console.error('Set JEV_API_BASE_URL to the live Verdict endpoint.'); process.exit(1); }\" && npm run build -w @pymodel/verdict-mcp-agent-tools",
     "test:baseline": "npm run test:e2e",
