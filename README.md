@@ -21,8 +21,9 @@ screening untrusted text, choosing by meaning, reviewing a patch, and gating "do
 Agents read, infer, and declare success — and are confidently wrong at exactly the moments
 that matter. Verdict adds a separate, typed judgment layer over MCP:
 
-- **Fail-closed by default.** A malformed model answer is an explicit `invalid_response`,
-  never a clean pass, an empty ranking, or a quiet no-match.
+- **Fail-closed tool validation.** Tools check model answers before using them. The
+  [December 2026 verification](#local-benchmark-results) identified two provider error paths
+  that can still return success.
 - **Local-first.** Tool calls go to a Jev-compatible endpoint you host — the Verdict app on
   Apple silicon, or any compatible server. Nothing is sent to a third party unless you
   configure a provider.
@@ -178,6 +179,50 @@ fails with a clear `already in use` message instead of crashing.
 `VERDICT_MCP_AUTH_TOKEN`; see the
 [server README](packages/verdict-mcp/README.md#http-mode) for path-token and concurrency
 settings.
+
+## Local benchmark results
+
+Measured on December 3, 2026 with Node.js 24.22.2 on macOS arm64, comparing
+`5d94d9e` with `32fbff4`. Live decisions used Verdict on loopback.
+
+| Workload | Before, median | After, median | Speedup |
+| --- | ---: | ---: | ---: |
+| Prepare regex candidates for 32 fields sharing one pattern over 48,400 characters | 802.212 ms | 0.538 ms | 1,491× |
+| Complete eight simultaneous identical live decisions | 5,402 ms | 682 ms | 7.92× |
+
+The regex comparison timed preprocessing before the model call. Across ten warm runs per
+revision, candidate lists matched exactly and p95 fell from 1,046.949 ms to 0.878 ms.
+For the live comparison, each revision ran three batches. Coalescing reduced upstream
+requests from eight per batch to one.
+
+| Additional measurements at `32fbff4` | p50 | p95 |
+| --- | ---: | ---: |
+| Prepare 32 distinct regex fields on the same document | 9.266 ms | 11.946 ms |
+| Load eight local image files, 2,500,000 bytes each | 5.619 ms | 6.078 ms |
+| Load the same images from data URLs | 17.105 ms | 18.750 ms |
+| Start the CLI and print `--version` | 40.052 ms | 51.128 ms |
+| Run a judged hook against a mock provider | 193.010 ms | 194.191 ms |
+| Repeat an exact question in the runtime's opt-in cache (20 warm hits) | 0.015 ms | 0.020 ms |
+
+One uncached live question took **702.9 ms**, including HTTP and provider work. On a
+document of about 5 KB, one 12-question request took **7,952 ms** in separate mode and
+**813.6 ms** in isolated mode. Each mode ran once. Answer calibration across modes
+remains unverified.
+
+**Verification at this revision:** 364 offline tests passed, one live-only check was
+skipped, and all 21 live end-to-end checks passed against the local endpoint. Build,
+typecheck and both package dry-runs passed. Separate review fixtures found that the
+local and Cloudflare providers can accept malformed response envelopes, and that the
+opt-in cache can replay an invalid answer until expiry.
+
+To run the benchmark and check local availability from a built checkout, set the URL
+to your Verdict app's listening port. This run used port `8080`.
+
+```bash
+export JEV_API_BASE_URL=http://127.0.0.1:8080/v1/decisions
+node scripts/bench-verdict.mjs
+npm run test:baseline
+```
 
 ## Development
 
