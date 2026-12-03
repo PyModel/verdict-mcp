@@ -301,7 +301,7 @@ test("property [CE-7 + CE-8]: loadImages rejects 4k+1 and mispadded base64 and e
   const validB64 = png.toString("base64");
   assert.equal((await loadImages([`data:image/png;base64,${validB64}`], { readFilePaths: false })).length, 1);
 
-  for (const bad of [`${validB64}A`, `${validB64.slice(0, -2)}=`, `${validB64}==`, `${validB64}===`, ""]) {
+  for (const bad of [`${validB64}A`, `${validB64.slice(0, -2)}=`, `${validB64}==`, `${validB64}===`, "", `${validB64.slice(0, -1)}-`, `${validB64.slice(0, -1)}_`, `${validB64.slice(0, -1)}é`, `${validB64.slice(0, -1)} `, `${validB64.slice(0, -2)}=A`]) {
     await assert.rejects(
       () => loadImages([`data:image/png;base64,${bad}`], { readFilePaths: false }),
       ImageInputError,
@@ -429,6 +429,15 @@ test("property [CE-13 / S8 + E2]: runRegexBatch isolates ReDoS, deduplicates pat
   const followup = await runRegexBatch("price=$42.50", [{ pattern: "\\$\\d+\\.\\d{2}", flags: "g" }]);
   assert.equal(followup[0].error, null);
   assert.deepEqual(followup[0].candidates, ["$42.50"]);
+
+  const bigDoc = `${Array.from({ length: 32 }, (_, i) => `f${i}=val${i}`).join(" ")} ${"filler ".repeat(1400)} ${"a".repeat(32)}!`;
+  const shardedSpecs = Array.from({ length: 32 }, (_, i) => (i === 19 ? { pattern: "(a+)+$", flags: "g" } : { pattern: `f${i}=val\\d+`, flags: "g" }));
+  const sharded = await runRegexBatch(bigDoc, shardedSpecs);
+  assert.equal(sharded.length, 32);
+  for (let i = 0; i < 32; i++) {
+    if (i === 19) assert.match(sharded[i].error ?? "", /timed out/);
+    else { assert.equal(sharded[i].error, null); assert.deepEqual(sharded[i].candidates, [`f${i}=val${i}`]); }
+  }
   closeRegexWorkers();
 });
 
@@ -492,6 +501,19 @@ test("property [F1 + F4 + INV-15]: singleflight coalescing, detached aborts, opt
       preAborted.abort(new Error("already-aborted"));
       await assert.rejects(() => runtime.ask({ text: "fresh" }, q, preAborted.signal), /already-aborted/);
       assert.equal(hits, 1);
+
+      const imgA = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
+      const imgB = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAAC";
+      const [ir1, ir2] = await Promise.all([runtime.ask({ text: "img" }, q, undefined, [imgA]), runtime.ask({ text: "img" }, q, undefined, [imgA])]);
+      assert.equal(hits, 2);
+      assert.equal(ir1.usage.input_tokens, 11);
+      assert.equal(ir2.usage.input_tokens, 11);
+      const irCached = await runtime.ask({ text: "img" }, q, undefined, [imgA]);
+      assert.equal(hits, 2);
+      assert.equal(irCached.cached, true);
+      const irDiff = await runtime.ask({ text: "img" }, q, undefined, [imgB]);
+      assert.equal(hits, 3);
+      assert.equal(irDiff.cached, undefined);
     } finally {
       runtime.close();
     }
