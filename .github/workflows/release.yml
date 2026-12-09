@@ -25,10 +25,25 @@ jobs:
       tools: ${{ steps.release.outputs['packages/verdict-mcp-agent-tools--release_created'] }}
       prs-created: ${{ steps.release.outputs.prs_created }}
       prs: ${{ steps.release.outputs.prs }}
+      bot-ready: ${{ steps.bot_creds.outputs.ready }}
     steps:
+      - name: Check release bot credentials
+        id: bot_creds
+        env:
+          CLIENT_ID: ${{ vars.RELEASE_BOT_CLIENT_ID }}
+          PRIVATE_KEY: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+        run: |
+          if [[ -n "$CLIENT_ID" && -n "$PRIVATE_KEY" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            if [[ -n "$CLIENT_ID" || -n "$PRIVATE_KEY" ]]; then
+              echo "::warning::Only one of RELEASE_BOT_CLIENT_ID and RELEASE_BOT_PRIVATE_KEY is set, so release-please uses GITHUB_TOKEN"
+            fi
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Mint release bot token (optional GitHub App)
         id: bot_token
-        if: vars.RELEASE_BOT_CLIENT_ID != ''
+        if: steps.bot_creds.outputs.ready == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
@@ -52,7 +67,7 @@ jobs:
     steps:
       - name: Mint release bot token (optional GitHub App)
         id: bot_token
-        if: vars.RELEASE_BOT_CLIENT_ID != ''
+        if: needs.release-please.outputs.bot-ready == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
