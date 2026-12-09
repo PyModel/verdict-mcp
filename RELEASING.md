@@ -26,6 +26,11 @@ push to `main`:
    so the server's caret range resolves; if it fails, the server is not published. A version npm
    already has is skipped, so a rerun is safe. The workflow run's summary lists what it published.
 
+The release bot acts as the `pymodel-release-bot` GitHub App when the organization variable
+`RELEASE_BOT_CLIENT_ID` and secret `RELEASE_BOT_PRIVATE_KEY` are shared with this repository.
+Its pushes start CI on the release pull request like any other push. Without them the workflow
+falls back to `GITHUB_TOKEN`, whose pushes start no workflows, and starts CI by hand instead.
+
 Merging the release pull request is the publish step: it changes a public registry, so it needs
 an explicit go from a maintainer. To publish versions that a failed run left unpublished, run the
 release workflow by hand (Actions > release > Run workflow on `main`).

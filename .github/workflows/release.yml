@@ -26,8 +26,20 @@ jobs:
       prs-created: ${{ steps.release.outputs.prs_created }}
       prs: ${{ steps.release.outputs.prs }}
     steps:
+      - name: Mint release bot token (optional GitHub App)
+        id: bot_token
+        if: vars.RELEASE_BOT_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
       - id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ steps.bot_token.outputs.token || github.token }}
 
   sync-release-pr:
     needs: release-please
@@ -38,13 +50,24 @@ jobs:
       actions: write
       contents: write
     steps:
+      - name: Mint release bot token (optional GitHub App)
+        id: bot_token
+        if: vars.RELEASE_BOT_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.bot_token.outputs.token || github.token }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
       - name: Sync workspace versions and trigger CI on each release pull request
         env:
           GH_TOKEN: ${{ github.token }}
+          BOT_PUSH_STARTS_CI: ${{ steps.bot_token.outputs.token != '' }}
           PRS_JSON: ${{ needs.release-please.outputs.prs }}
         run: |
           branches=$(node -e 'const prs = JSON.parse(process.env.PRS_JSON || "[]"); for (const b of new Set(prs.map((p) => p?.headBranchName).filter(Boolean))) console.log(b);')
@@ -59,7 +82,7 @@ jobs:
                   continue
                 fi
               fi
-              if ! gh workflow run ci.yml --ref "$BRANCH" --repo "$GITHUB_REPOSITORY"; then
+              if [[ "$BOT_PUSH_STARTS_CI" != "true" ]] && ! gh workflow run ci.yml --ref "$BRANCH" --repo "$GITHUB_REPOSITORY"; then
                 failed=1
               fi
             else
