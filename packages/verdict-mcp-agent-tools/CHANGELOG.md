@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.3](https://github.com/PyModel/verdict-mcp/compare/agent-tools-v0.4.2...agent-tools-v0.4.3) (2026-12-12)
+
+
+### Bug Fixes
+
+* **screen:** skip unsupported Clef 2 shadow requests ([#35](https://github.com/PyModel/verdict-mcp/issues/35)) ([529be44](https://github.com/PyModel/verdict-mcp/commit/529be44a5343843ddefe4422c1f16fa4ae161039))
+
 ## [0.4.2](https://github.com/PyModel/verdict-mcp/compare/agent-tools-v0.4.1...agent-tools-v0.4.2) (2026-12-03)
 
 
