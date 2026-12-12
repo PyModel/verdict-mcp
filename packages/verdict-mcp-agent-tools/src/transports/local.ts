@@ -55,7 +55,11 @@ export const local: BuiltinDriver = {
         }
         if (body.model != null && typeof body.model !== "string") throw invalid("model must be absent or a string.");
         if (body.mode != null && typeof body.mode !== "string") throw invalid("mode must be absent or a string.");
-        return { answers: body.answers, usage: { input_tokens, output_tokens }, model: typeof body.model === "string" ? body.model : model, ...(typeof body.mode === "string" ? { mode: body.mode } : {}) };
+        return {
+          answers: body.answers, usage: { input_tokens, output_tokens },
+          model: typeof body.model === "string" ? body.model : model, ...(typeof body.mode === "string" ? { mode: body.mode } : {}),
+          ...(body.model === "clef-2" && body.mode == null ? { supportsIsolated: false } : {}),
+        };
       },
     };
   },

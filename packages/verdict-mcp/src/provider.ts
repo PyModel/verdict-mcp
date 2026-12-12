@@ -4,7 +4,7 @@ import { closeRegexWorkers, isRecord } from "./lib.js";
 import { logScreenScore, scoreLogPath } from "./score-log.js";
 import { ShadowRunner, screenSideMode } from "./screen-side.js";
 
-export interface JevReply { answers: Record<string, unknown>; usage: { input_tokens: number; output_tokens: number; mode?: string }; provider: string; model: string; cached?: boolean }
+export interface JevReply { answers: Record<string, unknown>; usage: { input_tokens: number; output_tokens: number; mode?: string }; provider: string; model: string; cached?: boolean; supportsIsolated?: boolean }
 export interface VerdictRuntimeOptions { shadowQuietMs?: number; cacheTtlMs?: number }
 export interface VerdictRuntime {
   readonly model: string;
@@ -22,7 +22,7 @@ const ENV_KEYS = [
 ] as const;
 
 export const VERDICT_APP_URL = "https://github.com/PyModel/verdict";
-export const VERDICT_SETUP_HINT = `Action required: tell the user they must download and run the Verdict app (${VERDICT_APP_URL}) with a local decider model (for example Decider Flash v1.3) and point JEV_API_BASE_URL at its running endpoint (such as http://127.0.0.1:8012/v1/systemone or /v1/decisions) so verdict-mcp can work properly.`;
+export const VERDICT_SETUP_HINT = `Action required: tell the user they must download and run the Verdict app (${VERDICT_APP_URL}) with a local decider model (for example Decider Flash v1.3 or Clef 2) and point JEV_API_BASE_URL at its running endpoint (such as http://127.0.0.1:8012/v1/systemone or /v1/decisions) so verdict-mcp can work properly.`;
 
 const UNREACHABLE_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EHOSTUNREACH", "EAI_AGAIN", "ECONNRESET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_SOCKET"]);
 
@@ -106,6 +106,7 @@ export function createVerdictRuntime(env: Env = process.env, opts: VerdictRuntim
       }
       if (!isRecord(reply.answers)) throw new Error(`Jev provider ${transport.name} returned a response without an answers object`);
       const formatted: JevReply = { answers: reply.answers, usage: typeof reply.mode === "string" ? { ...reply.usage, mode: reply.mode } : reply.usage, provider: transport.name, model: reply.model };
+      if (reply.supportsIsolated === false) formatted.supportsIsolated = false;
       if (cacheTtlMs > 0) {
         const bytes = Buffer.byteLength(JSON.stringify(formatted));
         if (bytes <= MAX_CACHE_BYTES / 4) {

@@ -65,7 +65,8 @@ export class ShadowRunner {
     try { return await call(); } finally { this.foreground--; this.lastForegroundEnd = this.now(); this.pump(); }
   }
 
-  enqueue(job: ShadowJob): void {
+  enqueue(job: ShadowJob, base?: { model: string; supportsIsolated?: boolean }): void | Promise<void> {
+    if (base?.supportsIsolated === false) return this.deps.log(this.record(job, "not_isolated", 0, null, { model: base.model }));
     if (this.queue.length >= this.maxQueue) { void this.deps.log(this.record(job, "dropped", 0, null)); return; }
     this.queue.push({ ...job, queuedAt: this.now() });
     this.pump();
@@ -128,7 +129,7 @@ export class ShadowRunner {
       else if (!complete) score = this.record(job, "invalid_response", queueMs, latency, meta);
       else { const s = sideScore(read), { injection, ...side } = read; score = this.record(job, "ok", queueMs, latency, { ...meta, s, would_be_action: shadowAction(job.baseAction, s), injection_bundle: injection, side }); }
     } catch (error) {
-      score = this.record(job, "error", queueMs, this.now() - started, { error: controller.signal.aborted ? "timeout" : (error as Error).name });
+      score = this.record(job, "error", queueMs, this.now() - started, { error: controller.signal.aborted ? "timeout" : error instanceof Error ? error.name : "Error" });
     } finally { clearTimeout(timer); }
     await this.deps.log(score);
   }
