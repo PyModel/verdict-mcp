@@ -1,4 +1,4 @@
 {
-  ".": "0.8.0",
-  "packages/verdict-mcp-agent-tools": "0.4.3"
+  ".": "0.9.0",
+  "packages/verdict-mcp-agent-tools": "0.4.2"
 }
