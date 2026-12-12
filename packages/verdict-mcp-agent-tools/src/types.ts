@@ -1,5 +1,5 @@
 export interface JevTransportInput { state: unknown; questions: Record<string, unknown>; model: string; signal: AbortSignal; images?: readonly string[]; client?: string; mode?: "separate" | "isolated" }
-export interface JevTransportReply { answers: unknown; usage: { input_tokens: number; output_tokens: number }; model: string; mode?: string }
+export interface JevTransportReply { answers: unknown; usage: { input_tokens: number; output_tokens: number }; model: string; mode?: string; supportsIsolated?: boolean }
 export interface JevTransport { readonly name: string; readonly supportsImages?: boolean; ask(input: JevTransportInput): Promise<JevTransportReply> }
 export interface BuiltinDriver { readonly name: "local" | "typesafe" | "openrouter" | "cloudflare" | "vercel"; isConfigured(env: Env): boolean; assertConfigured(env: Env): void; create(env: Env): JevTransport }
 export type Env = Record<string, string | undefined>;

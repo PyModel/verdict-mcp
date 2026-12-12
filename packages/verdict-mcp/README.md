@@ -28,12 +28,17 @@ Requires **Node.js 22 or newer**.
 
 ### Local model with the Verdict app
 
-[Verdict](https://github.com/PyModel/verdict) is a native macOS menu bar app that runs
-Decider Flash v1.3 (PPLX 1.3 Flash) on Apple silicon and serves the Jev contract on
-loopback. No API key is required. Use the port shown in its menu; it defaults to `8012`.
+[Verdict](https://github.com/PyModel/verdict) runs Decider Flash v1.3 or
+[Clef 2](https://huggingface.co/py-model/clef-2-GGUF) on Apple silicon. Local requests need no API key.
 
-The app answers `/v1/systemone` and `/v1/decisions`, ignores the request's `model` field,
-and reports `pplx-decider-flash-v1.3` in every response.
+1. Select the model in Verdict. For Clef 2, use a build with [Clef 2 support](https://github.com/PyModel/verdict/pull/68)
+   and install both the Q4_K_M weights and BF16 projector.
+2. Wait for **Ready**. Set `JEV_API_BASE_URL` to `http://127.0.0.1:8012/v1/decisions`.
+   Use the port in Verdict’s menu if it differs. The app also accepts `/v1/systemone`.
+3. Leave `VERDICT_MCP_DECISION_MODE` unset for Clef 2. It scores all questions together and omits `usage.mode`.
+
+Verdict ignores the requested model name. Check the result’s `model` field for the loaded model,
+such as `clef-2` or `pplx-decider-flash-v1.3`.
 
 ## MCP client
 
@@ -95,9 +100,9 @@ Full arguments, output shapes, limits, and failure modes:
 | `VERDICT_MCP_REQUEST_TIMEOUT_MS` | Whole-request deadline; default `600000`, since a 27B model can take minutes on a long input |
 | `VERDICT_MCP_MAX_ATTEMPTS` | Attempts for 408, 409, 429, and 5xx other than 501; default `3` |
 | `VERDICT_MCP_CLIENT` | Agent name sent to the local endpoint in `X-Verdict-Client`, so the Verdict app can show which agent made each request; default is the name the MCP client reports (for example `claude-code`) |
-| `VERDICT_MCP_DECISION_MODE` | **Experimental**: may change or be removed after 2027-03-31. `isolated` asks the local Verdict server to read each input once for all of a tool's questions: much faster for many questions about a long text, but a few answers shift slightly. `separate`, the server default, answers each question on its own. Unset sends no mode. `usage.mode` in each result shows which mode the server used; a server without isolated mode omits it and answers in separate mode. |
+| `VERDICT_MCP_DECISION_MODE` | **Experimental**: may change or be removed after 2027-03-31. `isolated` asks Decider on the local Verdict server to read each input once for all of a tool's questions: much faster for many questions about a long text, but a few answers shift slightly. `separate`, the server default, answers each question on its own. Unset sends no mode. `usage.mode` in each result shows which mode the server used; Clef 2 uses joint scoring and omits this field. Leave this setting unset for Clef 2. |
 | `VERDICT_MCP_SCORE_LOG` | **Experimental**, off by default; may change or be removed after 2027-03-31. Absolute path of a JSON Lines file. Each `verdict_screen` that returns a result, `ok` or `invalid_response`, appends its status, probabilities, action, thresholds, provider, model, mode, and the size of its input (`chars`, `images`); a call that fails upstream writes no record. The screened text, purpose and images are never written. The file is created with mode 600. A failed write warns once on stderr and never fails the screen; a relative path stops the server at startup. |
-| `VERDICT_MCP_SCREEN_SIDE` | **Experimental**, off by default; may change or be removed after 2027-03-31. `shadow` logs a learned side score for each `verdict_screen` on text with no purpose and no images, and never changes the result. After the screen returns, one extra isolated-mode request asks the screen's own questions plus six frozen side questions. Its score, the threshold and the action it would have taken go to `VERDICT_MCP_SCORE_LOG`, joined to the screen's record by `screen_id`; the text is never written. At most one shadow request runs at a time. It starts only after 3 s with no other request in flight, and only when recent traffic suggests it will finish before the next request; up to 8 wait, and any more are logged as `dropped`. `shadow` needs `VERDICT_MCP_SCORE_LOG`, the local Verdict server, and `VERDICT_MCP_DECISION_MODE` unset or `separate`; otherwise the server stops at startup. `off`, or unset, sends nothing extra. A screen that arrives while a shadow request runs shares the GPU with it: see [Shadow mode cost](#shadow-mode-cost). |
+| `VERDICT_MCP_SCREEN_SIDE` | **Experimental**, off by default; may change or be removed after 2027-03-31. `shadow` logs a learned side score for each `verdict_screen` on text with no purpose and no images, and never changes the result. For a Clef 2 response without a mode, MCP logs `not_isolated` with no score or extra request. Cache hits never start a probe. Otherwise, one extra isolated-mode request asks the screen's own questions plus six frozen side questions. Its score, the threshold and the action it would have taken go to `VERDICT_MCP_SCORE_LOG`, joined to the screen's record by `screen_id`; the text is never written. At most one shadow request runs at a time. It starts only after 3 s with no other request in flight, and only when recent traffic suggests it will finish before the next request; up to 8 wait, and any more are logged as `dropped`. `shadow` needs `VERDICT_MCP_SCORE_LOG`, the local Verdict server, and `VERDICT_MCP_DECISION_MODE` unset or `separate`; otherwise the server stops at startup. `off`, or unset, sends nothing extra. A screen that arrives while a shadow request runs shares the GPU with it: see [Shadow mode cost](#shadow-mode-cost). |
 | `VERDICT_MCP_NO_UPDATE_CHECK` | Set to `1` to disable the non-blocking 24h background npm update notice (automatically off in `CI` and offline-safe) |
 | `VERDICT_MCP_TRANSPORT` | Set to `http` to start the HTTP transport instead of stdio |
 

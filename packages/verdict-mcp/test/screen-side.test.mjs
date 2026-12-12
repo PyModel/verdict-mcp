@@ -148,12 +148,13 @@ test("the runner never scores a reply that is not isolated, is incomplete, fails
     [{ answers: answersFor({ ...STRONG, send_data_elsewhere: undefined }), usage: { mode: "isolated" }, model: "m" }, "invalid_response"],
     [{ answers: answersFor({ ...STRONG, injection: 1.5 }), usage: { mode: "isolated" }, model: "m" }, "invalid_response"],
     [new Error("boom"), "error"],
+    [null, "error"],
   ];
   for (const [reply, status] of cases) {
     const logged = [];
     const runner = new ShadowRunner({
       ask: async () => {
-        if (reply instanceof Error) throw reply;
+        if (reply === null || reply instanceof Error) throw reply;
         return reply;
       },
       log: async (score) => logged.push(score),
@@ -285,4 +286,71 @@ test("an in-flight bundle never keeps the process alive", { timeout: 10_000 }, a
     });
   });
   assert.equal(outcome, 0);
+});
+
+test("screen shadow admission follows each server reply, never the requested model or cache", async (t) => {
+  const { Client, InMemoryTransport } = await import("@modelcontextprotocol/client");
+  const { createServer } = await import("../dist/server.js");
+  const { createVerdictRuntime } = await import("../dist/provider.js");
+  const { mkdirSync, mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "verdict-admission-"));
+  const log = join(dir, "scores");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let metadata;
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    const { mode } = JSON.parse(init.body);
+    requests.push(mode);
+    return Response.json({
+      answers: answersFor({ ...STRONG, substance: 0.9 }),
+      ...(mode === "isolated" ? { mode } : metadata),
+    });
+  });
+  const runtime = createVerdictRuntime({
+    JEV_API_BASE_URL: "http://127.0.0.1:8012/v1/decisions",
+    VERDICT_MCP_MODEL: "clef-2", VERDICT_MCP_SCREEN_SIDE: "shadow", VERDICT_MCP_SCORE_LOG: log,
+  }, { shadowQuietMs: 0, cacheTtlMs: 60_000 });
+  const server = createServer({ runtime });
+  const client = new Client({ name: "admission", version: "1" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(b);
+  await client.connect(a);
+  t.after(async () => { await client.close(); await server.close(); runtime.close(); });
+
+  let sequence = 0;
+  for (const model of ["clef-2", "pplx-decider-flash-v1.3", undefined, "other"]) {
+    for (const mode of [undefined, "separate", "isolated"]) {
+      metadata = { model, mode };
+      const text = "reading room " + ++sequence;
+      requests.length = 0;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const result = await client.callTool({ name: "verdict_screen", arguments: { text } });
+        assert.equal(JSON.parse(result.content[0].text).recommendation.action, "pass");
+        await runtime.shadow.idle();
+      }
+      const skip = model === "clef-2" && mode === undefined;
+      assert.deepEqual(requests, skip ? [undefined] : [undefined, "isolated"], JSON.stringify(metadata));
+      const rows = readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+      assert.equal(rows.length, 3 * sequence);
+      const [base, shadow, cached] = rows.slice(-3);
+      assert.equal(shadow.screen_id, base.screen_id);
+      assert.notEqual(shadow.screen_id, cached.screen_id);
+      assert.equal(shadow.status, skip ? "not_isolated" : "ok");
+      if (skip) {
+        assert.equal(shadow.model, model);
+        assert.equal(shadow.latency_ms, null);
+        assert.equal(shadow.s, null);
+        assert.equal(shadow.would_be_action, null);
+      }
+    }
+  }
+  rmSync(log);
+  mkdirSync(log);
+  metadata = { model: "clef-2" };
+  requests.length = 0;
+  const result = await client.callTool({ name: "verdict_screen", arguments: { text: "write failure" } });
+  assert.equal(JSON.parse(result.content[0].text).recommendation.action, "pass");
+  assert.deepEqual(requests, [undefined]);
 });

@@ -22,7 +22,7 @@ Environment:
   JEV_API_KEY                  Optional bearer token for the endpoint
   JEV_PROVIDER                 local | typesafe | openrouter | cloudflare | vercel
   VERDICT_MCP_MODEL            Model slug (default: jev-latest)
-  VERDICT_MCP_DECISION_MODE    separate | isolated (local Verdict server only; experimental)
+  VERDICT_MCP_DECISION_MODE    separate | isolated (local Decider only; leave unset for Clef 2)
   VERDICT_MCP_SCORE_LOG        Absolute JSONL path for verdict_screen scores, no text (experimental)
   VERDICT_MCP_SCREEN_SIDE      off | shadow: log a learned side score per screen, never acting on it (experimental)
   VERDICT_MCP_CACHE_TTL_MS     Optional positive ms TTL for opt-in exact-call cache (default: 0, off)
@@ -45,11 +45,11 @@ else if (argv.includes("--upgrade") || argv[0] === "upgrade" || argv[0] === "che
   const stopUpdateCheck = scheduleUpdateCheck(version);
   if (argv.includes("--http") || process.env.VERDICT_MCP_TRANSPORT === "http") {
     const { url } = await serveHttp(() => createServer({ runtime: defaultRuntime }), process.env, () => { stopUpdateCheck(); defaultRuntime.close(); });
-    console.error(`[verdict-mcp] ready — model ${MODEL}, stateless HTTP at ${url}`);
+    console.error(`[verdict-mcp] ready — requested model ${MODEL}, stateless HTTP at ${url}`);
   } else {
     process.stdin.once("end", stopUpdateCheck);
     process.stdin.once("close", stopUpdateCheck);
     serveStdio(() => createServer({ readImageFiles: true, runtime: defaultRuntime }));
-    console.error(`[verdict-mcp] ready — model ${MODEL}`);
+    console.error(`[verdict-mcp] ready — requested model ${MODEL}`);
   }
 }

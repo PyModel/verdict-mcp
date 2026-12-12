@@ -187,7 +187,12 @@ addTool("verdict_screen", "Screen content before it enters agent context", "Judg
   }
   const recommendation = screenRecommendation({ injection, relevance: relevance ?? undefined, substance, blockAt, reviewAt });
   await logScreenScore(runtime.scoreLog, { status: "ok", action: recommendation.action, ...logged });
-  if (runtime.shadow && screenId && content && !purpose && !images?.length && !reply.cached) runtime.shadow.enqueue({ screenId, content, fixed: { injection: questions.injection, substance: questions.substance }, baseAction: recommendation.action, injectionBase: injection });
+  if (runtime.shadow && screenId && content && !purpose && !images?.length && !reply.cached) {
+    await runtime.shadow.enqueue({
+      screenId, content, fixed: { injection: questions.injection, substance: questions.substance },
+      baseAction: recommendation.action, injectionBase: injection,
+    }, reply);
+  }
   return text({ ...base, recommendation, usage });
 });
 
