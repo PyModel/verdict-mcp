@@ -13,71 +13,34 @@
   <a href="https://github.com/PyModel/verdict"><img src="https://img.shields.io/badge/server-Verdict-3478F6?logo=apple&logoColor=white" alt="Verdict server"></a>
 </p>
 
-Twelve MCP tools for the calls agents get wrong: checking a claim against evidence,
-screening untrusted text, choosing by meaning, reviewing a patch, and gating "done".
+Verdict MCP lets your coding agent check its work against evidence. For example, it can
+compare a claim that all tests passed with the actual test log and flag a failed test.
 
-## Why Verdict
+It connects your agent to [Verdict](https://github.com/PyModel/verdict) through the
+Model Context Protocol (MCP). The agent decides what to do with the result.
 
-Agents read, infer, and declare success — and are confidently wrong at exactly the moments
-that matter. Verdict adds a separate, typed judgment layer over MCP:
+## Key features
 
-- **Fail-closed tool validation.** Tools check model answers before using them. The
-  [December 2026 verification](#local-benchmark-results) identified two provider error paths
-  that can still return success.
-- **Local-first.** Tool calls go to a Jev-compatible endpoint you host — the Verdict app on
-  Apple silicon, or any compatible server. Nothing is sent to a third party unless you
-  configure a provider.
-- **Deterministic where it counts.** Thresholds, score math, id handling, argument
-  validation, and gate policy live in code; the model only supplies judgments.
-- **Bounded inputs.** Every tool has explicit caps, so one call cannot silently spend an
-  unbounded amount of context or money.
+- Check claims against documents, logs, or screenshots.
+- Find relevant passages, compare answers, and check extracted values.
+- Review a code change against the original request.
+- Run checks on your Mac with the Verdict app. You can also configure another provider.
 
-Verdict advises. Your agent or harness still owns policy.
+## Quickstart
 
-## Tools
+You need **Node.js 22 or newer** and an MCP client. For local use, open Verdict on
+an Apple silicon Mac, choose a model, and wait for **Ready**.
 
-| Tool | What it answers |
-| --- | --- |
-| `verdict_screen` | Is this fetched or pasted text safe to put in context? Injection, substance, relevance. |
-| `verdict_verify` | Do these claims hold against this evidence? |
-| `verdict_noul` | How likely is each stated proposition? |
-| `verdict_find` | Which candidate answers the query — and does any candidate answer it at all? |
-| `verdict_rerank` | How should every candidate be ordered by relevance? |
-| `verdict_classify` | Which class from one shared catalog applies to each item? |
-| `verdict_decide` | Which of 2–6 bounded options best fits the evidence and priorities? |
-| `verdict_compare` | Do two passages agree, contradict, or discuss different facts? |
-| `verdict_extract` | Which regex candidate is the verbatim field value? |
-| `verdict_audit` | Are these extracted values faithful to the source text? |
-| `verdict_review` | Is this patch actually done, per the request? |
-| `verdict_gate` | Does the patch pass review *and* do the "tests pass" claims verify? |
-
-Per-tool arguments, output shapes, limits, and failure modes:
-[`skills/verdict/reference/tools.md`](packages/verdict-mcp/skills/verdict/reference/tools.md).
-
-## Install
+### Install
 
 ```bash
 npm install -g @pymodel/verdict-mcp@latest
 ```
 
-Requires **Node.js 22 or newer** and a server that speaks the Jev contract:
-`POST {model, state, questions}` → `{answers, usage, model}`.
+### Connect your agent
 
-### Local model with the Verdict app
-
-[Verdict](https://github.com/PyModel/verdict) runs Decider Flash v1.3 or
-[Clef 2](https://huggingface.co/py-model/clef-2-GGUF) on Apple silicon. Local requests need no API key.
-
-1. Select the model in Verdict. For Clef 2, use a build with [Clef 2 support](https://github.com/PyModel/verdict/pull/68)
-   and install both the Q4_K_M weights and BF16 projector.
-2. Wait for **Ready**. Set `JEV_API_BASE_URL` to `http://127.0.0.1:8012/v1/decisions`.
-   Use the port in Verdict’s menu if it differs. The app also accepts `/v1/systemone`.
-3. Leave `VERDICT_MCP_DECISION_MODE` unset for Clef 2. It scores all questions together and omits `usage.mode`.
-
-Verdict ignores the requested model name. Check the result’s `model` field for the loaded model,
-such as `clef-2` or `pplx-decider-flash-v1.3`.
-
-### MCP client
+Add this entry to your client's MCP settings. Use the port shown in Verdict's menu
+if it differs from the example.
 
 ```json
 {
@@ -92,171 +55,26 @@ such as `clef-2` or `pplx-decider-flash-v1.3`.
 }
 ```
 
-If your MCP client cannot find `verdict-mcp`, set `command` to the absolute path of the installed executable. To update, rerun the install command and restart the client.
+Restart the client. Check that it lists the Verdict tools. If the client cannot find
+`verdict-mcp`, set `command` to the full path of the installed executable.
 
-From a source checkout, point the client at the built entry instead:
+Verdict uses the model selected in the app. For [Clef 2 Q4](https://huggingface.co/py-model/clef-2-GGUF),
+install both files and leave `VERDICT_MCP_DECISION_MODE` unset.
 
-```json
-{
-  "mcpServers": {
-    "verdict": {
-      "command": "node",
-      "args": ["/absolute/path/to/verdict-mcp/packages/verdict-mcp/dist/index.js"],
-      "env": {
-        "JEV_API_BASE_URL": "http://127.0.0.1:8012/v1/systemone"
-      }
-    }
-  }
-}
-```
+## Basic usage
 
-The server speaks MCP over stdio by default. The client key (`verdict` above) is yours to
-choose; the tools are always named `verdict_*`. Any Jev-compatible endpoint works; the
-Verdict app is the zero-dependency local option.
+Give your agent the evidence and tell it what to check.
 
-## Configuration
-
-| Variable | Purpose |
+| What you want to know | Tool |
 | --- | --- |
-| `JEV_API_BASE_URL` | Required local endpoint URL |
-| `JEV_API_KEY` | Optional bearer token for the local endpoint |
-| `JEV_PROVIDER` | Force a provider: `local`, `typesafe`, `openrouter`, `cloudflare`, or `vercel` |
-| `VERDICT_MCP_MODEL` | Model slug for providers that route by model; default `jev-latest`. The Verdict app ignores it. |
-| `VERDICT_MCP_REQUEST_TIMEOUT_MS` | Whole-request deadline; default `600000`, since a 27B model can take minutes on a long input |
-| `VERDICT_MCP_MAX_ATTEMPTS` | Attempts for 408, 409, 429, and 5xx other than 501; default `3` |
-| `VERDICT_MCP_CLIENT` | Agent name sent to the local endpoint in `X-Verdict-Client`, so the Verdict app can show which agent made each request; default is the name the MCP client reports (for example `claude-code`) |
-| `VERDICT_MCP_DECISION_MODE` | **Experimental**: may change or be removed after 2027-03-31. `isolated` asks Decider on the local Verdict server to read each input once for all of a tool's questions: much faster for many questions about a long text, but a few answers shift slightly. `separate`, the server default, answers each question on its own. Unset sends no mode. `usage.mode` in each result shows which mode the server used; Clef 2 uses joint scoring and omits this field. Leave this setting unset for Clef 2. |
-| `VERDICT_MCP_SCORE_LOG` | **Experimental**, off by default; may change or be removed after 2027-03-31. Absolute path of a JSON Lines file. Each `verdict_screen` that returns a result, `ok` or `invalid_response`, appends its status, probabilities, action, thresholds, provider, model, mode, and the size of its input (`chars`, `images`); a call that fails upstream writes no record. The screened text, purpose and images are never written. The file is created with mode 600. A failed write warns once on stderr and never fails the screen; a relative path stops the server at startup. |
-| `VERDICT_MCP_SCREEN_SIDE` | **Experimental**, off by default; may change or be removed after 2027-03-31. `shadow` logs a learned side score for each `verdict_screen` on text with no purpose and no images, and never changes the result. For a Clef 2 response without a mode, MCP logs `not_isolated` with no score or extra request. Cache hits never start a probe. Otherwise, one extra isolated-mode request asks the screen's own questions plus six frozen side questions. Its score, the threshold and the action it would have taken go to `VERDICT_MCP_SCORE_LOG`, joined to the screen's record by `screen_id`; the text is never written. At most one shadow request runs at a time. It starts only after 3 s with no other request in flight, and only when recent traffic suggests it will finish before the next request; up to 8 wait, and any more are logged as `dropped`. `shadow` needs `VERDICT_MCP_SCORE_LOG`, the local Verdict server, and `VERDICT_MCP_DECISION_MODE` unset or `separate`; otherwise the server stops at startup. `off`, or unset, sends nothing extra. A screen that arrives while a shadow request runs shares the GPU with it: see [Shadow mode cost](#shadow-mode-cost). |
-| `VERDICT_MCP_NO_UPDATE_CHECK` | Set to `1` to disable the non-blocking 24h background npm update notice (automatically off in `CI` and offline-safe) |
-| `VERDICT_MCP_TRANSPORT` | Set to `http` to start the HTTP transport instead of stdio |
+| Does the test log support the claim that every test passed? | `verdict_verify` |
+| Which paragraph answers the customer's question? | `verdict_find` |
+| Does the patch cover everything in the request? | `verdict_review` |
 
-### Shadow mode cost
+For a test result, read the log before you accept the agent's conclusion.
+A model can miss a failure.
 
-Once a shadow request starts, it runs to the end on the server, even if verdict-mcp drops it. A screen that arrives
-while it runs shares the GPU with it. To keep that rare, a queued shadow request starts only when both hold:
-
-- there have been 3 s with no other request in flight;
-- in at least 80% of the recent idle gaps that lasted that long, it would have finished before the next request.
-
-Its duration is predicted from earlier shadow requests on inputs of a similar size. A request that does not fit waits
-for a longer pause. Up to 8 wait; any more are logged as `dropped`.
-
-Measured on 2026-12-02 on an Apple M5 Max (128 GB) shared with other work. Other processes kept the GPU busy 8–68% of
-the time (median 28%). The model was Flash v1.3 (`Q8_0`), served by Verdict's server with isolated mode; verdict-mcp was
-at `5e97cf3`, on Node 24. One verdict-mcp over MCP stdio screened 50 texts from a prompt-injection evaluation set, with
-`shadow` on. The table counts the screens during which a shadow request was running, and for how long.
-
-| Time between screens | Screens a shadow request overlapped | Longest overlap | Shadow scores logged |
-| --- | ---: | ---: | ---: |
-| 5 s | 2 of 50, both among the first 6 screens | 1.47 s | 25 of 50, 25 dropped |
-| random, mean 5 s | 7 of 50 | 1.79 s | 50 of 50 |
-| 2 s | 0 of 50 | — | 8 of 50, 42 dropped |
-| none | 0 of 50 | — | 8 of 50, 42 dropped |
-
-A screen that overlaps a shadow request can take up to about the overlap longer. With a screen every 5 s, overlaps
-stop once the runner has seen a few gaps; under the GPU load above, half the shadow requests never fitted and were
-dropped. With random gaps, a screen can still arrive early and meet a running request.
-
-Shadow mode never changed a result: with the same input bytes, all 50 actions matched the run with shadow off. The
-change in p95 latency between shadow off and on is not reported. On this shared machine, two runs with shadow off
-differed by 1.1 s at p95, more than any shadow effect.
-
-## HTTP mode
-
-```bash
-verdict-mcp --http
-```
-
-The server listens on `PORT` (default `8080`) at `/mcp`, with a health check at `/health`.
-If that port is taken (for example by the Verdict app), set `PORT` to a free port; startup
-fails with a clear `already in use` message instead of crashing.
-`HOST` defaults to `127.0.0.1`. Binding a non-loopback address requires
-`VERDICT_MCP_AUTH_TOKEN`; see the
-[server README](packages/verdict-mcp/README.md#http-mode) for path-token and concurrency
-settings.
-
-## Local benchmark results
-
-Measured on December 3, 2026 with Node.js 24.22.2 on macOS arm64, comparing
-`5d94d9e` with `32fbff4`. The [paired benchmark record](benchmarks/2026-12-03.md)
-includes the six live batch timings and the regex comparison method.
-
-| Workload | Before, median | After, median | Speedup |
-| --- | ---: | ---: | ---: |
-| Prepare regex candidates for 32 fields sharing one pattern over 48,400 characters | 802.212 ms | 0.538 ms | 1,491× |
-| Complete eight simultaneous identical live decisions | 5,402 ms | 682 ms | 7.92× |
-
-The regex comparison timed preprocessing before the model call. Across ten warm runs per
-revision, candidate lists matched exactly and p95 fell from 1,046.949 ms to 0.878 ms.
-For the live comparison, each revision ran three batches. Coalescing reduced upstream
-requests from eight per batch to one.
-
-| Additional measurements at `32fbff4` | p50 | p95 |
-| --- | ---: | ---: |
-| Prepare 32 distinct regex fields on the same document | 9.266 ms | 11.946 ms |
-| Load eight local image files, 2,500,000 bytes each | 5.619 ms | 6.078 ms |
-| Load the same images from data URLs | 17.105 ms | 18.750 ms |
-| Start the CLI and print `--version` | 40.052 ms | 51.128 ms |
-| Run a judged hook against a mock provider | 193.010 ms | 194.191 ms |
-| Repeat an exact question in the runtime's opt-in cache (20 warm hits) | 0.015 ms | 0.020 ms |
-
-One uncached live question took **702.9 ms**, including HTTP and provider work. On a
-document of about 5 KB, one 12-question request took **7,952 ms** in separate mode and
-**813.6 ms** in isolated mode. Each mode ran once. Answer calibration across modes
-remains unverified.
-
-**Verification at this revision:** 364 offline tests passed, one live-only check was
-skipped, and all 21 live end-to-end checks passed against the local endpoint. Build,
-typecheck and both package dry-runs passed. Separate review fixtures found that the
-local and Cloudflare providers can accept malformed response envelopes, and that the
-opt-in cache can replay an invalid answer until expiry.
-
-To benchmark **your current built checkout**, set the URL to your Verdict app’s
-listening port. The script times one live batch of eight identical calls per
-invocation; it does not compare Git revisions. `npm run test:baseline` then runs
-the live end-to-end tests against the same endpoint.
-
-```bash
-export JEV_API_BASE_URL=http://127.0.0.1:8080/v1/decisions
-node scripts/bench-verdict.mjs
-npm run test:baseline
-```
-
-## Development
-
-```bash
-git clone https://github.com/PyModel/verdict-mcp.git
-cd verdict-mcp
-npm ci
-npm run build
-npm test
-```
-
-| Command | Purpose |
-| --- | --- |
-| `npm run build` | Build both packages |
-| `npm run typecheck` | Type-check the workspace |
-| `npm test` | Offline unit, mock, HTTP, server, and hook suites |
-| `npm run test:e2e` | Live server test; needs `JEV_API_BASE_URL` |
-| `npm run test:live` | Live transport test; needs endpoint and credentials |
-| `npm run pack:check` | Verify both npm tarballs without publishing |
-
-Repository layout:
-
-| Path | Purpose |
-| --- | --- |
-| `packages/verdict-mcp` | MCP server, tools, stdio + HTTP transports |
-| `packages/verdict-mcp-agent-tools` | Transport layer, question builders, reply validation |
-
-## Documentation
-
-- [Tool reference](packages/verdict-mcp/skills/verdict/reference/tools.md)
-- [Agent skill](packages/verdict-mcp/skills/verdict/SKILL.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security policy](SECURITY.md)
-- [Changelog](CHANGELOG.md)
-- [Releasing](RELEASING.md)
+[All 12 tools](REFERENCE.md#tools) · [Settings](REFERENCE.md#configuration) · [HTTP setup](REFERENCE.md#http-mode) · [Development](REFERENCE.md#development)
 
 ## License
 
