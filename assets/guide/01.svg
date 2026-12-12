@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350" role="img">
+  <title>01. Check a claim</title>
+  <desc>Agent → Verdict MCP → Verdict → Result</desc>
+  <rect width="1080" height="1350" fill="#F9F6F0"/>
+  <text x="72" y="81" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">verdict/mcp</text>
+  <text x="1008" y="81" text-anchor="end" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">01/05</text>
+  <rect x="72" y="172" width="569" height="15" fill="#FAD25A"/>
+  <text x="72" y="174" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="68" font-weight="700" fill="#181818" xml:space="preserve">01. Check a claim</text>
+  <rect x="72" y="336" width="175" height="86" rx="8" fill="#E6E3DC" stroke="#181818" stroke-width="1.5"/>
+  <text x="159" y="388" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">Agent</text>
+  <polyline points="247,379 286,379" fill="none" stroke="#181818" stroke-width="2.5"/>
+  <polygon points="299,379 284,386 284,372" fill="#181818"/>
+  <rect x="299" y="336" width="246" height="86" rx="8" fill="#E6E3DC" stroke="#181818" stroke-width="1.5"/>
+  <text x="422" y="388" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">Verdict MCP</text>
+  <polyline points="545,379 584,379" fill="none" stroke="#181818" stroke-width="2.5"/>
+  <polygon points="597,379 582,386 582,372" fill="#181818"/>
+  <rect x="597" y="336" width="172" height="86" rx="8" fill="#E6E3DC" stroke="#181818" stroke-width="1.5"/>
+  <text x="683" y="388" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">Verdict</text>
+  <polyline points="769,379 808,379" fill="none" stroke="#181818" stroke-width="2.5"/>
+  <polygon points="821,379 806,386 806,372" fill="#181818"/>
+  <rect x="821" y="336" width="187" height="86" rx="8" fill="#FAD25A" stroke="#181818" stroke-width="1.5"/>
+  <text x="914" y="388" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">Result</text>
+  <text x="72" y="625" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Agent</text>
+  <text x="72" y="679" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="646" width="126" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="679" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">claims</text>
+  <text x="237" y="679" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> lists statements to check.</text>
+  <text x="72" y="780" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Verdict MCP</text>
+  <text x="72" y="834" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="801" width="262" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="834" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">verdict_verify</text>
+  <text x="373" y="834" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> compares each claim with evidence.</text>
+  <text x="72" y="935" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Verdict</text>
+  <text x="72" y="989" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="956" width="245" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="989" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">/v1/systemone</text>
+  <text x="356" y="989" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> receives the questions.</text>
+  <text x="72" y="1090" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Result</text>
+  <text x="72" y="1144" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="1111" width="143" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="1144" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">verdict</text>
+  <text x="254" y="1144" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> reports what the evidence supports.</text>
+  <path d="M72 1207 H1008" stroke="#E6E3DC" stroke-width="2"/>
+  <text x="72" y="1276" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">@PyModel</text>
+  <text x="1008" y="1276" text-anchor="end" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">next →</text>
+</svg>
