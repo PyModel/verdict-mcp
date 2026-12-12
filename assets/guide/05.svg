@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350" role="img">
+  <title>05. Connect your agent</title>
+  <desc>Node.js must be version 22 or newer. mcpServers holds the entry shown above. 8012 is an example. Check the menu. verdict_verify should appear in your client.</desc>
+  <rect width="1080" height="1350" fill="#F9F6F0"/>
+  <text x="72" y="81" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">verdict/mcp</text>
+  <text x="1008" y="81" text-anchor="end" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">05/05</text>
+  <rect x="72" y="172" width="757" height="15" fill="#FAD25A"/>
+  <text x="72" y="174" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="68" font-weight="700" fill="#181818" xml:space="preserve">05. Connect your agent</text>
+  <rect x="72" y="223" width="936" height="316" rx="8" fill="#18191B"/>
+  <text x="95" y="276" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="22" fill="#F9F6F0" xml:space="preserve">    "verdict": {</text>
+  <text x="95" y="321" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="22" fill="#F9F6F0" xml:space="preserve">      "command": "verdict-mcp",</text>
+  <text x="95" y="366" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="22" fill="#F9F6F0" xml:space="preserve">      "env": {</text>
+  <text x="95" y="411" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="22" fill="#F9F6F0" xml:space="preserve">        "JEV_API_BASE_URL": "http://127.0.0.1:8012/v1/systemone"</text>
+  <text x="95" y="456" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="22" fill="#F9F6F0" xml:space="preserve">      }</text>
+  <text x="95" y="501" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="22" fill="#F9F6F0" xml:space="preserve">    }</text>
+  <text x="72" y="625" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Install</text>
+  <text x="72" y="679" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="646" width="143" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="679" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">Node.js</text>
+  <text x="254" y="679" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> must be version 22 or newer.</text>
+  <text x="72" y="780" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Configure</text>
+  <text x="72" y="834" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="801" width="194" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="834" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">mcpServers</text>
+  <text x="305" y="834" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> holds the entry shown above.</text>
+  <text x="72" y="935" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Port</text>
+  <text x="72" y="989" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="956" width="92" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="989" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">8012</text>
+  <text x="203" y="989" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> is an example. Check the menu.</text>
+  <text x="72" y="1090" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Restart</text>
+  <text x="72" y="1144" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="1111" width="262" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="1144" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">verdict_verify</text>
+  <text x="373" y="1144" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> should appear in your client.</text>
+  <path d="M72 1207 H1008" stroke="#E6E3DC" stroke-width="2"/>
+  <text x="72" y="1276" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">@PyModel</text>
+  <text x="1008" y="1276" text-anchor="end" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">save this</text>
+</svg>

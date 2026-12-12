@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350" role="img">
+  <title>04. Review the evidence</title>
+  <desc>claims includes “All tests passed”. verdict_verify checks the log you supply. review means you should inspect the evidence. evidence can include a clearer log excerpt.</desc>
+  <rect width="1080" height="1350" fill="#F9F6F0"/>
+  <text x="72" y="81" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">verdict/mcp</text>
+  <text x="1008" y="81" text-anchor="end" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">04/05</text>
+  <rect x="72" y="172" width="783" height="15" fill="#FAD25A"/>
+  <text x="72" y="174" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="68" font-weight="700" fill="#181818" xml:space="preserve">04. Review the evidence</text>
+  <rect x="72" y="257" width="206" height="86" rx="8" fill="#E6E3DC" stroke="#181818" stroke-width="1.5"/>
+  <text x="175" y="309" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">Claim</text>
+  <rect x="390" y="257" width="300" height="86" rx="8" fill="#E6E3DC" stroke="#181818" stroke-width="1.5"/>
+  <text x="540" y="309" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">verdict_verify</text>
+  <rect x="802" y="257" width="206" height="86" rx="8" fill="#FAD25A" stroke="#181818" stroke-width="1.5"/>
+  <text x="905" y="309" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">Result</text>
+  <rect x="390" y="431" width="300" height="86" rx="8" fill="#E6E3DC" stroke="#181818" stroke-width="1.5"/>
+  <text x="540" y="483" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">Check log</text>
+  <polyline points="278,300 377,300" fill="none" stroke="#181818" stroke-width="2.5"/>
+  <polygon points="390,300 375,307 375,293" fill="#181818"/>
+  <polyline points="690,300 789,300" fill="none" stroke="#181818" stroke-width="2.5"/>
+  <polygon points="802,300 787,307 787,293" fill="#181818"/>
+  <polyline points="540,343 540,418" fill="none" stroke="#181818" stroke-width="2.5" stroke-dasharray="8 7"/>
+  <polygon points="540,431 533,416 547,416" fill="#181818"/>
+  <polyline points="390,474 175,474 175,356" fill="none" stroke="#181818" stroke-width="2.5" stroke-dasharray="8 7"/>
+  <polygon points="175,343 182,358 168,358" fill="#181818"/>
+  <text x="72" y="625" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Claim</text>
+  <text x="72" y="679" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="646" width="126" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="679" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">claims</text>
+  <text x="237" y="679" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> includes “All tests passed”.</text>
+  <text x="72" y="780" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Verify</text>
+  <text x="72" y="834" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="801" width="262" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="834" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">verdict_verify</text>
+  <text x="373" y="834" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> checks the log you supply.</text>
+  <text x="72" y="935" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Check log</text>
+  <text x="72" y="989" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="956" width="126" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="989" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">review</text>
+  <text x="237" y="989" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> means you should inspect the evidence.</text>
+  <text x="72" y="1090" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Check again</text>
+  <text x="72" y="1144" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="1111" width="160" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="1144" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">evidence</text>
+  <text x="271" y="1144" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> can include a clearer log excerpt.</text>
+  <path d="M72 1207 H1008" stroke="#E6E3DC" stroke-width="2"/>
+  <text x="72" y="1276" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">@PyModel</text>
+  <text x="1008" y="1276" text-anchor="end" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">next →</text>
+</svg>

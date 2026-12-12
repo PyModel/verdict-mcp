@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350" role="img">
+  <title>02. Two evidence checks</title>
+  <desc>evidence can contain a test log. contradicts signals a conflict with the claim. same_subject checks that both describe one event. review flags uncertain matches for inspection.</desc>
+  <rect width="1080" height="1350" fill="#F9F6F0"/>
+  <text x="72" y="81" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">verdict/mcp</text>
+  <text x="1008" y="81" text-anchor="end" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">02/05</text>
+  <rect x="72" y="172" width="814" height="15" fill="#FAD25A"/>
+  <text x="72" y="174" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="68" font-weight="700" fill="#181818" xml:space="preserve">02. Two evidence checks</text>
+  <rect x="72" y="336" width="208" height="86" rx="8" fill="#E6E3DC" stroke="#181818" stroke-width="1.5"/>
+  <text x="176" y="388" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">Evidence</text>
+  <rect x="800" y="336" width="208" height="86" rx="8" fill="#FAD25A" stroke="#181818" stroke-width="1.5"/>
+  <text x="904" y="388" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">Result</text>
+  <polyline points="280,379 341,379 341,302 403,302" fill="none" stroke="#181818" stroke-width="2.5"/>
+  <polygon points="416,302 401,309 401,295" fill="#181818"/>
+  <rect x="416" y="259" width="248" height="86" rx="8" fill="#E6E3DC" stroke="#181818" stroke-width="1.5"/>
+  <text x="540" y="311" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">Relation</text>
+  <polyline points="664,302 734,302 734,379 787,379" fill="none" stroke="#181818" stroke-width="2.5"/>
+  <polygon points="800,379 785,386 785,372" fill="#181818"/>
+  <polyline points="280,379 341,379 341,456 403,456" fill="none" stroke="#181818" stroke-width="2.5"/>
+  <polygon points="416,456 401,463 401,449" fill="#181818"/>
+  <rect x="416" y="413" width="248" height="86" rx="8" fill="#E6E3DC" stroke="#181818" stroke-width="1.5"/>
+  <text x="540" y="465" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">Subject</text>
+  <polyline points="664,456 734,456 734,379 787,379" fill="none" stroke="#181818" stroke-width="2.5"/>
+  <polygon points="800,379 785,386 785,372" fill="#181818"/>
+  <text x="72" y="625" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Evidence</text>
+  <text x="72" y="679" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="646" width="160" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="679" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">evidence</text>
+  <text x="271" y="679" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> can contain a test log.</text>
+  <text x="72" y="780" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Relation</text>
+  <text x="72" y="834" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="801" width="211" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="834" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">contradicts</text>
+  <text x="322" y="834" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> signals a conflict with the claim.</text>
+  <text x="72" y="935" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Subject</text>
+  <text x="72" y="989" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="956" width="228" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="989" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">same_subject</text>
+  <text x="339" y="989" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> checks that both describe one event.</text>
+  <text x="72" y="1090" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Result</text>
+  <text x="72" y="1144" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="1111" width="126" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="1144" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">review</text>
+  <text x="237" y="1144" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> flags uncertain matches for inspection.</text>
+  <path d="M72 1207 H1008" stroke="#E6E3DC" stroke-width="2"/>
+  <text x="72" y="1276" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">@PyModel</text>
+  <text x="1008" y="1276" text-anchor="end" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">next →</text>
+</svg>

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350" role="img">
+  <title>03. Screen incoming text</title>
+  <desc>pass recommends using the text. review asks you to inspect the text. block flags a likely prompt injection. skip can flag text unrelated to your purpose.</desc>
+  <rect width="1080" height="1350" fill="#F9F6F0"/>
+  <text x="72" y="81" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">verdict/mcp</text>
+  <text x="1008" y="81" text-anchor="end" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">03/05</text>
+  <rect x="72" y="172" width="805" height="15" fill="#FAD25A"/>
+  <text x="72" y="174" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="68" font-weight="700" fill="#181818" xml:space="preserve">03. Screen incoming text</text>
+  <rect x="72" y="336" width="266" height="86" rx="8" fill="#E6E3DC" stroke="#181818" stroke-width="1.5"/>
+  <text x="205" y="388" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">verdict_screen</text>
+  <polyline points="338,379 490,379 490,250 685,250" fill="none" stroke="#181818" stroke-width="2.5"/>
+  <polygon points="698,250 683,257 683,243" fill="#181818"/>
+  <rect x="698" y="217" width="310" height="66" rx="8" fill="#E6E3DC" stroke="#181818" stroke-width="1.5"/>
+  <text x="853" y="259" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">pass</text>
+  <polyline points="338,379 490,379 490,336 685,336" fill="none" stroke="#181818" stroke-width="2.5"/>
+  <polygon points="698,336 683,343 683,329" fill="#181818"/>
+  <rect x="698" y="303" width="310" height="66" rx="8" fill="#FAD25A" stroke="#181818" stroke-width="1.5"/>
+  <text x="853" y="345" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">review</text>
+  <polyline points="338,379 490,379 490,422 685,422" fill="none" stroke="#181818" stroke-width="2.5"/>
+  <polygon points="698,422 683,429 683,415" fill="#181818"/>
+  <rect x="698" y="389" width="310" height="66" rx="8" fill="#E6E3DC" stroke="#181818" stroke-width="1.5"/>
+  <text x="853" y="431" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">block</text>
+  <polyline points="338,379 490,379 490,508 685,508" fill="none" stroke="#181818" stroke-width="2.5"/>
+  <polygon points="698,508 683,515 683,501" fill="#181818"/>
+  <rect x="698" y="475" width="310" height="66" rx="8" fill="#E6E3DC" stroke="#181818" stroke-width="1.5"/>
+  <text x="853" y="517" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#181818" xml:space="preserve">skip</text>
+  <text x="72" y="625" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Pass</text>
+  <text x="72" y="679" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="646" width="92" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="679" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">pass</text>
+  <text x="203" y="679" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> recommends using the text.</text>
+  <text x="72" y="780" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Review</text>
+  <text x="72" y="834" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="801" width="126" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="834" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">review</text>
+  <text x="237" y="834" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> asks you to inspect the text.</text>
+  <text x="72" y="935" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Block</text>
+  <text x="72" y="989" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="956" width="109" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="989" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">block</text>
+  <text x="220" y="989" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> flags a likely prompt injection.</text>
+  <text x="72" y="1090" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="39" font-weight="700" fill="#0F6A53" xml:space="preserve">Skip</text>
+  <text x="72" y="1144" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#7A7770" xml:space="preserve">–</text>
+  <rect x="111" y="1111" width="92" height="45" rx="8" fill="#EAE7DF"/>
+  <text x="123" y="1144" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="28" fill="#181818" xml:space="preserve">skip</text>
+  <text x="203" y="1144" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="31" fill="#181818" xml:space="preserve"> can flag text unrelated to your purpose.</text>
+  <path d="M72 1207 H1008" stroke="#E6E3DC" stroke-width="2"/>
+  <text x="72" y="1276" text-anchor="start" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">@PyModel</text>
+  <text x="1008" y="1276" text-anchor="end" font-family="Menlo, Consolas, monospace" font-size="26" fill="#7A7770" xml:space="preserve">next →</text>
+</svg>

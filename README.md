@@ -13,23 +13,47 @@
   <a href="https://github.com/PyModel/verdict"><img src="https://img.shields.io/badge/server-Verdict-3478F6?logo=apple&logoColor=white" alt="Verdict server"></a>
 </p>
 
-Verdict MCP lets your coding agent check its work against evidence. For example, it can
-compare a claim that all tests passed with the actual test log and flag a failed test.
+## What is Verdict MCP?
 
-It connects your agent to [Verdict](https://github.com/PyModel/verdict) through the
-Model Context Protocol (MCP). The agent decides what to do with the result.
+Verdict MCP connects your coding agent to [Verdict](https://github.com/PyModel/verdict) through the Model Context Protocol (MCP).
+
+- Check a claim like “All tests passed” against the actual test log.
+- Give your agent text, documents or screenshots as evidence.
+- See which claims the evidence supports, contradicts or leaves unanswered.
+
+## How it works
+
+| 01 | 02 | 03 | 04 | 05 |
+|:---:|:---:|:---:|:---:|:---:|
+| [![Check a claim](assets/guide/01.svg)](assets/guide/01.svg) | [![Two evidence checks](assets/guide/02.svg)](assets/guide/02.svg) | [![Screen incoming text](assets/guide/03.svg)](assets/guide/03.svg) | [![Review the evidence](assets/guide/04.svg)](assets/guide/04.svg) | [![Connect your agent](assets/guide/05.svg)](assets/guide/05.svg) |
+
+```mermaid
+flowchart LR
+    A[Agent] --> B[Verdict MCP] --> C[Verdict] --> D[Result]
+```
+
+| Stage | What it does | Input → Output |
+| --- | --- | --- |
+| Agent | Sends a claim and its source | Claim and log → Tool call |
+| Verdict MCP | Asks how the log relates to the claim | Tool call → Questions |
+| Verdict | Scores the answers on your Mac | Questions and log → Probabilities |
+| Result | Reports the verdict and whether to review it | Probabilities → Recommendation |
+
+1. Give the agent a test log and ask it to check the claim with `verdict_verify`.
+2. Verdict MCP checks whether the log supports the claim and refers to the same subject.
+3. Read the log if the result says `review`. A confident result can also mean the claim is false.
 
 ## Key features
 
-- Check claims against documents, logs, or screenshots.
-- Find relevant passages, compare answers, and check extracted values.
-- Review a code change against the original request.
-- Run checks on your Mac with the Verdict app. You can also configure another provider.
+- **Verification** · Check claims against evidence with `verdict_verify`.
+- **Search** · Find the passage that answers a question with `verdict_find`.
+- **Review** · Compare a patch with the original request using `verdict_review`.
+- **Screening** · Use `verdict_screen` for a `pass`, `review`, `block` or `skip` recommendation.
 
 ## Quickstart
 
-You need **Node.js 22 or newer** and an MCP client. For local use, open Verdict on
-an Apple silicon Mac, choose a model, and wait for **Ready**.
+Use **Node.js 22 or newer** and an MCP client. For local use, open Verdict on an Apple silicon Mac.
+Choose a model and wait for **Ready**.
 
 ### Install
 
@@ -61,20 +85,19 @@ Restart the client. Check that it lists the Verdict tools. If the client cannot 
 Verdict uses the model selected in the app. For [Clef 2 Q4](https://huggingface.co/py-model/clef-2-GGUF),
 install both files and leave `VERDICT_MCP_DECISION_MODE` unset.
 
-## Basic usage
+### Basic usage
 
-Give your agent the evidence and tell it what to check.
-
-| What you want to know | Tool |
-| --- | --- |
-| Does the test log support the claim that every test passed? | `verdict_verify` |
-| Which paragraph answers the customer's question? | `verdict_find` |
-| Does the patch cover everything in the request? | `verdict_review` |
-
-For a test result, read the log before you accept the agent's conclusion.
-A model can miss a failure.
+Ask your agent to use `verdict_verify` to check “All tests passed” against a test log. If the result says `contradicted`, look for the failure in the log.
 
 [All 12 tools](REFERENCE.md#tools) · [Settings](REFERENCE.md#configuration) · [HTTP setup](REFERENCE.md#http-mode) · [Development](REFERENCE.md#development)
+
+## Repository structure
+
+```text
+packages/    MCP server and agent tools
+benchmarks/  Performance checks
+scripts/     Development tools
+```
 
 ## License
 
