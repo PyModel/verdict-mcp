@@ -97,7 +97,7 @@ Audit extracted values against the source text they claim to come from, before t
 
 ## verdict_review
 
-Score a proposed diff against the request before calling the task done.
+Score a consequential diff against the request when it needs an independent judgment. It does not replace the tests: run those first.
 
 - Input: `request`, `diff` (each truncated at 50,000 chars); optional `tests` (reported test output); thresholds `auto_accept` (0.8), `review_at` (min(0.5, auto_accept)), `composite_floor` (0.7).
 - Output: 0..2 rubric scores — `correctness`, `spec_match`, `test_gap`, `blast_radius` (the last two lower the weighted composite) — plus `safe_to_apply` and action `auto` | `review` | `escalate`.
