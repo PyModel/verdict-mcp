@@ -10,9 +10,9 @@ fi
 
 found=$(
   {
-    git grep "${scope[@]}" -n -E '(^|[[:space:]])(//|/\*)' -- '*.ts' '*.mjs' '*.js' '*.cjs'
-    git grep "${scope[@]}" -n -E '(^|[[:space:]])#' -- '*.sh' | grep -v -E '^[^:]+:1:#!'
-    git grep "${scope[@]}" -n -E '(^|[[:space:]])#' -- '*.yml' '*.yaml' | grep -v -E '@[0-9a-f]{40}[[:space:]]#[[:space:]]v[0-9][0-9.]*$'
+    git grep ${scope[@]+"${scope[@]}"} -n -E '(^|[[:space:]])(//|/\*)' -- '*.ts' '*.mjs' '*.js' '*.cjs'
+    git grep ${scope[@]+"${scope[@]}"} -n -E '(^|[[:space:]])#' -- '*.sh' | grep -v -E '^[^:]+:1:#!'
+    git grep ${scope[@]+"${scope[@]}"} -n -E '(^|[[:space:]])#' -- '*.yml' '*.yaml' | grep -v -E '@[0-9a-f]{40}[[:space:]]#[[:space:]]v[0-9][0-9.]*$'
   } || true
 )
 
