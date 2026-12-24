@@ -1,0 +1,8 @@
+/.claude/ @elkaix
+/.github/ @elkaix
+/REVIEW.md @elkaix
+/package.json @elkaix
+/packages/*/package.json @elkaix
+/packages/*/tsconfig.json @elkaix
+/scripts/check*.sh @elkaix
+/scripts/sync-workspace-versions.mjs @elkaix

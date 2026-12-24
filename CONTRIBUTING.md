@@ -56,6 +56,7 @@ Published packages:
 
 | Command | Purpose |
 | --- | --- |
+| `scripts/check.sh` | Everything a pull request must pass; ci runs the same script |
 | `npm run build` | Build both packages |
 | `npm run typecheck` | Type-check the workspace |
 | `npm test` | Offline unit, mock, HTTP, server, and hook-gate suites |
@@ -118,7 +119,7 @@ A pull request should:
 - describe the problem and the chosen behavior, not only the diff;
 - link the issue it resolves, when one exists;
 - include tests and documentation for behavior changes;
-- pass `npm run typecheck`, `npm test`, and `npm run pack:check`;
+- pass `scripts/check.sh`, which runs every check and lists the ones that failed;
 - avoid unrequested refactors and unrelated dependency updates;
 - contain no secrets or customer data.
 
