@@ -19,9 +19,7 @@ Fixes #
 
 ## Verification
 
-- [ ] `npm run typecheck`
-- [ ] `npm test`
-- [ ] `npm run pack:check` (when package contents change)
+- [ ] `scripts/check.sh`
 - [ ] New or updated tests cover the change
 - [ ] Tool reference and README updated (when the tool surface changes)
 
