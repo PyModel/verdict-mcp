@@ -115,13 +115,16 @@ test("the instructions and the skill ask for a call only under a condition, and 
     verdict_screen: /untrusted[^\n]*before you act/i,
     verdict_verify: /cannot check directly/i,
     verdict_review: /consequential[^\n]*independent judgment/i,
-    verdict_gate: /consequential[^\n]*independent judgment/i,
+    verdict_gate: /completion claims need/i,
   };
   const ritual = /even when the answer|\balways call\b|before (presenting|calling|finishing|claiming)\b/i;
-  const offer = (body, tool) => body.split("\n").find((line) => /^[-|] /.test(line) && line.includes(tool)) ?? "";
+  const offers = {
+    instructions: (tool) => instructions.match(new RegExp(`^- .*?\\b${tool} (.*?)(?=[,;] verdict_|$)`, "m"))?.[1],
+    skill: (tool) => skill.match(new RegExp(`^\\| ([^|]+) \\| \`${tool}\` \\|`, "m"))?.[1],
+  };
   for (const [source, body] of Object.entries({ instructions, skill })) {
     for (const [rule, pattern] of Object.entries(rules)) assert.match(body, pattern, `${source} dropped the rule: ${rule}`);
-    for (const [tool, condition] of Object.entries(conditions)) assert.match(offer(body, tool), condition, `${source} offers ${tool} without its condition`);
+    for (const [tool, condition] of Object.entries(conditions)) assert.match(offers[source](tool) ?? "", condition, `${source} offers ${tool} without its condition`);
     assert.doesNotMatch(body, ritual, `${source} asks for a call as a ritual`);
   }
 });
