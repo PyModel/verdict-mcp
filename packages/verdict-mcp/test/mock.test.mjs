@@ -98,6 +98,34 @@ test("initialize sends instructions naming every tool, and the skill lists the s
   });
 });
 
+test("the instructions and the skill ask for a call only under a condition, and keep every safety rule", async () => {
+  const skill = readFileSync(fileURLToPath(new URL("../skills/verdict/SKILL.md", import.meta.url)), "utf8");
+  const instructions = await withMock({}, async (client) => client.getInstructions() ?? "");
+  const rules = {
+    "a check the agent can run outranks a verdict": /check you can run\b[^\n]*\bbetter\b/i,
+    "verdicts advise and the agent owns policy": /\badvise\b[^\n]*\byou\b[^\n]*\benforce policy/i,
+    "a blocked screen is honored": /honor[^\n]*\bblock\b|on `block`, stop/i,
+    "auto is not proof": /\bauto`? means [^\n]*thresholds were met, not/i,
+    "review is unresolved": /\breview`? (is|and invalid_response are) unresolved/i,
+    "an invalid response is not an answer": /invalid_response\b[^\n]*(unresolved|never as a clean pass)/i,
+    "an escape stops the agent": /\bescaped\b[^\n]*stop and ask the user/i,
+    "a verdict alone never authorizes a destructive action": /verdict\b[^\n]*never authorizes a destructive/i,
+  };
+  const conditions = {
+    verdict_screen: /untrusted[^\n]*before you act/i,
+    verdict_verify: /cannot check directly/i,
+    verdict_review: /consequential[^\n]*independent judgment/i,
+    verdict_gate: /consequential[^\n]*independent judgment/i,
+  };
+  const ritual = /even when the answer|\balways call\b|before (presenting|calling|finishing|claiming)\b/i;
+  const offer = (body, tool) => body.split("\n").find((line) => /^[-|] /.test(line) && line.includes(tool)) ?? "";
+  for (const [source, body] of Object.entries({ instructions, skill })) {
+    for (const [rule, pattern] of Object.entries(rules)) assert.match(body, pattern, `${source} dropped the rule: ${rule}`);
+    for (const [tool, condition] of Object.entries(conditions)) assert.match(offer(body, tool), condition, `${source} offers ${tool} without its condition`);
+    assert.doesNotMatch(body, ritual, `${source} asks for a call as a ritual`);
+  }
+});
+
 test("local endpoint sends the standard request to the configured endpoint", async () => {
   await withMock(
     (request) => ({ relation_claim0: pick("supports", Object.keys(request.questions.relation_claim0.criteria)) }),
