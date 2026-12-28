@@ -70,15 +70,15 @@
     "code-review"
   ],
   "dependencies": {
-    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/node": "^2.1.3",
     "@modelcontextprotocol/server": "^2.4.0",
     "@pymodel/verdict-mcp-agent-tools": "^0.4.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "^2.4.0",
-    "@types/node": "^22.0.0",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@types/node": "^22.20.8",
     "esbuild": "^0.28.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }
